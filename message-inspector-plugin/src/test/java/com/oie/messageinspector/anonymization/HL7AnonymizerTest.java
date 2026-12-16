@@ -23,24 +23,24 @@ import com.oie.messageinspector.shared.AnonymizationProfile.FieldRule;
 class HL7AnonymizerTest {
 
     private static final String MSG = String.join("\r",
-            "MSH|^~\\&|KIS|KH|OIE|KH|20261216103000||ADT^A08^ADT_A01|MSG0001|P|2.5|||AL|NE||8859/1",
-            seg("EVN", 1, "A08", 2, "20261216103000", 5, "4711^Schmidt^Klara^^^^^^KH"),
-            seg("PID", 1, "1", 3, "123456^^^KH^PI~A123456789^^^GKV^NIIP", 5, "Müller^Hans^Peter^^Dr.^^L",
-                    7, "19650312", 8, "M", 11, "Hauptstr. 5^^Berlin^BE^10115^DE^H",
-                    13, "030123456^PRN^PH^^^030^123456~^NET^Internet^hans.mueller@mail.de",
-                    18, "778899^^^KH^AN", 23, "Hamburg", 40, "^PRN^CP^^49^170^1234567"),
-            seg("NK1", 1, "1", 2, "Müller^Erika^^^^^L", 3, "SPO^Spouse^HL70063",
-                    4, "Hauptstr. 5^^Berlin^^10115^DE", 5, "030123456"),
-            seg("PV1", 1, "1", 2, "I", 3, "STA1^101^1^KH", 7, "1234^Weber^Thomas^^^Dr.", 19, "778899^^^KH^VN"),
-            seg("MRG", 1, "654321^^^KH^PI", 3, "778800^^^KH^AN"),
-            seg("IN1", 1, "1", 2, "AOK^AOK Bayern", 3, "108310400^^^^NIIP", 4, "AOK Bayern",
-                    5, "Carl-Wery-Str. 28^^München^^81739^DE", 16, "Müller^Hans^^^^^L", 17, "01",
-                    18, "19650312", 19, "Hauptstr. 5^^Berlin^^10115^DE", 36, "A123456789"),
-            seg("NTE", 1, "1", 2, "P", 3, "Patient wünscht Rückruf von Frau Müller unter 0170 1234567"),
+            "MSH|^~\\&|HIS|HOSP|OIE|HOSP|20261216103000||ADT^A08^ADT_A01|MSG0001|P|2.5|||AL|NE||UNICODE UTF-8",
+            seg("EVN", 1, "A08", 2, "20261216103000", 5, "4711^Johnson^Emily^^^^^^HOSP"),
+            seg("PID", 1, "1", 3, "123456^^^HOSP^PI~A123456789^^^INS^NIIP", 5, "Smith^Renée^Ann^^Dr.^^L",
+                    7, "19650312", 8, "F", 11, "12 Oak Street^^Boston^MA^02115^USA^H",
+                    13, "6175551234^PRN^PH^^^617^5551234~^NET^Internet^renee.smith@mail.example",
+                    18, "778899^^^HOSP^AN", 23, "Chicago", 40, "^PRN^CP^^1^617^5559876"),
+            seg("NK1", 1, "1", 2, "Smith^Robert^^^^^L", 3, "SPO^Spouse^HL70063",
+                    4, "12 Oak Street^^Boston^^02115^USA", 5, "6175551234"),
+            seg("PV1", 1, "1", 2, "I", 3, "WARD1^101^1^HOSP", 7, "1234^Brown^Michael^^^Dr.", 19, "778899^^^HOSP^VN"),
+            seg("MRG", 1, "654321^^^HOSP^PI", 3, "778800^^^HOSP^AN"),
+            seg("IN1", 1, "1", 2, "HP01^Acme Health Plan", 3, "108310400^^^^NIIP", 4, "Acme Health Plan",
+                    5, "100 Insurance Plaza^^Hartford^CT^06103^USA", 16, "Smith^Renée^^^^^L", 17, "01",
+                    18, "19650312", 19, "12 Oak Street^^Boston^^02115^USA", 36, "A123456789"),
+            seg("NTE", 1, "1", 2, "P", 3, "Patient asks for a call back from Mrs. Smith at 617 555 1234"),
             seg("OBX", 1, "1", 2, "NM", 3, "GLU^Glucose", 5, "98", 6, "mg/dl", 7, "70-110", 8, "N", 11, "F"),
-            seg("OBX", 1, "2", 2, "TX", 3, "BEF^Befund", 5, "Patient Hans Müller, geb. 12.03.1965", 11, "F"),
-            seg("OBX", 1, "3", 2, "ED", 3, "PDF^Arztbrief", 5, "^application^pdf^Base64^JVBERi0xLjQK", 11, "F"),
-            seg("ZXY", 1, "1", 2, "Geheim"));
+            seg("OBX", 1, "2", 2, "TX", 3, "REPORT^Report", 5, "Patient Renée Smith, born 1965-03-12", 11, "F"),
+            seg("OBX", 1, "3", 2, "ED", 3, "PDF^Discharge letter", 5, "^application^pdf^Base64^JVBERi0xLjQK", 11, "F"),
+            seg("ZXY", 1, "1", 2, "Secret"));
 
     /** Builds a segment from (field number, value) pairs. */
     private static String seg(String name, Object... fieldValuePairs) {
@@ -103,39 +103,39 @@ class HL7AnonymizerTest {
         String out = run(MSG).getMessage();
 
         String name = field(out, "PID", 5);
-        assertFalse(name.contains("Müller"));
-        assertFalse(name.contains("Hans"));
+        assertFalse(name.contains("Smith"));
+        assertFalse(name.contains("Renée"));
         assertTrue(name.endsWith("^^Dr.^^L"), "suffix, prefix and name type stay: " + name);
 
         assertEquals("19650101", field(out, "PID", 7));
-        assertEquals("M", field(out, "PID", 8), "sex is kept");
+        assertEquals("F", field(out, "PID", 8), "sex is kept");
 
         String address = field(out, "PID", 11);
-        assertFalse(address.contains("Hauptstr"));
-        assertFalse(address.contains("Berlin"));
-        assertFalse(address.contains("10115"));
-        assertTrue(address.endsWith("^BE^" + address.split("\\^")[4] + "^DE^H"), "state, country and type stay: " + address);
+        assertFalse(address.contains("Oak Street"));
+        assertFalse(address.contains("Boston"));
+        assertFalse(address.contains("02115"));
+        assertTrue(address.endsWith("^MA^" + address.split("\\^")[4] + "^USA^H"), "state, country and type stay: " + address);
         assertEquals(5, address.split("\\^")[4].length(), "postal code keeps its length");
 
         String phone = field(out, "PID", 13);
-        assertFalse(phone.contains("030123456"));
-        assertFalse(phone.contains("hans.mueller"));
+        assertFalse(phone.contains("6175551234"));
+        assertFalse(phone.contains("renee.smith"));
         assertTrue(phone.contains("^PRN^PH^"));
         assertTrue(phone.contains("@example.org"));
 
         assertEquals("", field(out, "PID", 23), "birth place is cleared");
 
         String telecom = field(out, "PID", 40);
-        assertFalse(telecom.contains("1234567"), "PID-40 is anonymized in a v2.5 message: " + telecom);
-        assertTrue(telecom.startsWith("^PRN^CP^^49^"));
+        assertFalse(telecom.contains("5559876"), "PID-40 is anonymized in a v2.5 message: " + telecom);
+        assertTrue(telecom.startsWith("^PRN^CP^^1^"));
     }
 
     @Test
     void identifiersKeepTypeCodesAndAreConsistent() {
         String out = run(MSG).getMessage();
         String[] ids = field(out, "PID", 3).split("~");
-        assertTrue(ids[0].endsWith("^^^KH^PI"));
-        assertTrue(ids[1].endsWith("^^^GKV^NIIP"));
+        assertTrue(ids[0].endsWith("^^^HOSP^PI"));
+        assertTrue(ids[1].endsWith("^^^INS^NIIP"));
         String patientId = ids[0].split("\\^")[0];
         assertNotEquals("123456", patientId);
         assertTrue(patientId.matches("\\d{6}"));
@@ -154,21 +154,21 @@ class HL7AnonymizerTest {
         String out = run(MSG).getMessage();
 
         String operator = field(out, "EVN", 5);
-        assertFalse(operator.contains("Schmidt"));
+        assertFalse(operator.contains("Johnson"));
         assertFalse(operator.startsWith("4711"));
-        assertTrue(operator.endsWith("^^^^^^KH"));
+        assertTrue(operator.endsWith("^^^^^^HOSP"));
 
         String doctor = field(out, "PV1", 7);
-        assertFalse(doctor.contains("Weber"));
+        assertFalse(doctor.contains("Brown"));
         assertTrue(doctor.contains("^^^Dr."));
 
-        assertFalse(field(out, "NK1", 2).contains("Müller"));
-        assertFalse(field(out, "NK1", 4).contains("Hauptstr"));
+        assertFalse(field(out, "NK1", 2).contains("Smith"));
+        assertFalse(field(out, "NK1", 4).contains("Oak Street"));
         assertEquals("SPO^Spouse^HL70063", field(out, "NK1", 3), "relationship is kept");
 
         assertEquals(field(MSG, "IN1", 3), field(out, "IN1", 3), "insurance company id is kept");
         assertEquals(field(MSG, "IN1", 5), field(out, "IN1", 5), "insurance company address is kept");
-        assertFalse(field(out, "IN1", 16).contains("Müller"));
+        assertFalse(field(out, "IN1", 16).contains("Smith"));
         assertEquals("19650101", field(out, "IN1", 18));
     }
 
@@ -193,7 +193,7 @@ class HL7AnonymizerTest {
     void warnsAboutUnknownZSegments() {
         HL7Anonymizer.Result r = run(MSG);
         assertTrue(r.getWarnings().stream().anyMatch(w -> w.contains("ZXY")));
-        assertEquals("Geheim", field(r.getMessage(), "ZXY", 2));
+        assertEquals("Secret", field(r.getMessage(), "ZXY", 2));
     }
 
     @Test
@@ -216,7 +216,7 @@ class HL7AnonymizerTest {
         String out = HL7Anonymizer.anonymize(MSG, p).getMessage();
         assertEquals(field(MSG, "PID", 5), field(out, "PID", 5));
         assertNotEquals(field(MSG, "PID", 3), field(out, "PID", 3));
-        assertTrue(field(out, "PID", 3).contains("^^^KH^PI~"));
+        assertTrue(field(out, "PID", 3).contains("^^^HOSP^PI~"));
     }
 
     @Test
@@ -242,11 +242,11 @@ class HL7AnonymizerTest {
 
     @Test
     void customDelimiters() {
-        String msg = "MSH#$*!%#A#B#C#D#20261216##ADT$A01#1#P#2.5\rPID#1##123$$$KH$PI##Meier$Anna";
+        String msg = "MSH#$*!%#A#B#C#D#20261216##ADT$A01#1#P#2.5\rPID#1##123$$$HOSP$PI##Miller$Grace";
         String out = run(msg).getMessage();
         String[] pid = out.split("\r")[1].split("#", -1);
-        assertTrue(pid[3].endsWith("$$$KH$PI"));
-        assertFalse(pid[5].contains("Meier"));
+        assertTrue(pid[3].endsWith("$$$HOSP$PI"));
+        assertFalse(pid[5].contains("Miller"));
     }
 
     @Test

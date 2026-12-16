@@ -40,15 +40,15 @@ public final class HL7Anonymizer {
     private static final Pattern PATH = Pattern.compile("^([A-Z][A-Z0-9]{2})[-.](\\d{1,3})(?:\\.(\\d{1,3}))?(?:\\.(\\d{1,3}))?$");
 
     private static final String[] FAMILY_NAMES = {
-        "Mustermann", "Musterfrau", "Beispiel", "Probe", "Muster", "Example", "Sample", "Doe", "Roe", "Testperson" };
+        "Doe", "Roe", "Sample", "Example", "Tester", "Placeholder", "Specimen", "Demo", "Mock", "Anonymous" };
     private static final String[] GIVEN_NAMES = {
-        "Max", "Erika", "Anna", "Paul", "Lena", "Felix", "Marie", "Jonas", "Sophie", "Leon" };
+        "John", "Jane", "Alex", "Sam", "Chris", "Pat", "Taylor", "Jordan", "Casey", "Robin" };
     private static final String[] ORGANIZATIONS = {
-        "Musterfirma", "Beispielfirma", "Example Corp", "Sample Ltd", "Testfirma" };
+        "Example Corp", "Sample Ltd", "Demo Inc", "Test Company", "Placeholder LLC" };
     private static final String[] STREETS = {
-        "Musterstr.", "Beispielweg", "Testallee", "Probegasse", "Musterplatz" };
+        "Example Street", "Sample Road", "Test Avenue", "Demo Lane", "Placeholder Way" };
     private static final String[] CITIES = {
-        "Musterstadt", "Beispielstadt", "Testdorf", "Probehausen", "Musterhausen" };
+        "Anytown", "Example City", "Sampleville", "Testville", "Demo City" };
 
     private HL7Anonymizer() {}
 
@@ -608,7 +608,7 @@ public final class HL7Anonymizer {
         }
 
         private String fakeGiven(String value) {
-            // A given name component may hold several names ("Hans Peter"): map the whole value.
+            // A given name component may hold several names ("Mary Ann"): map the whole value.
             return pick(GIVEN_NAMES, givenIdx, value);
         }
 
@@ -629,7 +629,7 @@ public final class HL7Anonymizer {
             }
             String name = STREETS[n % STREETS.length];
             if (n >= STREETS.length) name = name + " " + (n / STREETS.length + 1);
-            return withNumber ? name + " " + (n + 1) : name;
+            return withNumber ? (n + 1) + " " + name : name;
         }
 
         private String fakeEmail(String value) {

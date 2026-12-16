@@ -66,7 +66,7 @@ oie-message-inspector/
 
 ## Key Conventions
 
-- **Language**: All code, UI labels, comments in English
+- **Language**: All code, UI labels, comments in English, including test data and generated values (e.g. the anonymizer's placeholder names and addresses)
 - **Package**: `com.oie.messageinspector` (community-neutral, NOT Getinge namespace)
 - **Plugin name**: "Message Inspector", author "Getinge IT Solutions GmbH"
 - **License**: MPL-2.0 (compatible with CC BY 4.0 and CC0 data files)
