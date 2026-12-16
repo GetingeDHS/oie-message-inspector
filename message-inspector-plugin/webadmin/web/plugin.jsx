@@ -13,6 +13,9 @@ var useMemo = React.useMemo;
 
 var API_PARSE = '/api/extensions/message-inspector/parse';
 var API_FIELD_DESC = '/api/extensions/message-inspector/field-description';
+var API_ANONYMIZE = '/api/extensions/message-inspector/anonymize';
+var API_ANON_PROFILES = '/api/extensions/message-inspector/anonymization/profiles';
+var API_ANON_CAN_MANAGE = '/api/extensions/message-inspector/anonymization/can-manage';
 
 // ---------------------------------------------------------------------------
 // Theme
@@ -145,6 +148,10 @@ function injectThemeStyles() {
         '}',
         '.mi-link { cursor: pointer; opacity: 0.5; text-decoration: underline; transition: opacity 0.15s; }',
         '.mi-link:hover { opacity: 0.8; }',
+        '.mi-rule-table { width: 100%; border-collapse: collapse; font-size: 12px; }',
+        '.mi-rule-table th { text-align: left; font-weight: 600; opacity: 0.6; padding: 4px 6px;',
+        '  border-bottom: 1px solid var(--mi-border); background: var(--mi-bg-table-header); position: sticky; top: 0; }',
+        '.mi-rule-table td { padding: 2px 6px; border-bottom: 1px solid var(--mi-border-subtle); vertical-align: middle; }',
     ].join('\n');
     document.head.appendChild(style);
 }
@@ -1324,6 +1331,493 @@ function HL7SyntaxTextarea({ value, onChange, onClick, placeholder, rows, select
 // Inspector View (main)
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// Anonymization — API
+// ---------------------------------------------------------------------------
+
+var ANON_PROFILE_KEY = 'oie-inspector-anon-profile';
+var DEFAULT_PROFILE_ID = 'default';
+
+var ANON_ACTIONS = [
+    { value: 'AUTO', label: 'Auto (by data type)' },
+    { value: 'NAME', label: 'Placeholder name' },
+    { value: 'ADDRESS', label: 'Placeholder address' },
+    { value: 'PHONE', label: 'Placeholder phone / e-mail' },
+    { value: 'PSEUDONYM', label: 'Pseudonym (same format)' },
+    { value: 'DATE', label: 'Year only' },
+    { value: 'TEXT', label: 'Replace text' },
+    { value: 'CLEAR', label: 'Clear' },
+    { value: 'KEEP', label: 'Keep (exception)' },
+];
+
+// The anonymization endpoints send JSON documents as text/plain. Also accept a JSON string
+// or an XStream wrapper around it, in case a server version encodes the response differently.
+function decodeJsonPayload(text) {
+    var value = text;
+    for (var i = 0; i < 4; i++) {
+        if (typeof value === 'string') {
+            try { value = JSON.parse(value); } catch (e) { return value; }
+        } else if (value && typeof value === 'object' && !Array.isArray(value)) {
+            var keys = Object.keys(value);
+            if (keys.length === 1 && (keys[0] === 'string' || keys[0].indexOf('.') > -1)) value = value[keys[0]];
+            else return value;
+        } else {
+            return value;
+        }
+    }
+    return value;
+}
+
+async function anonApi(method, url, body) {
+    var opts = {
+        method: method,
+        credentials: 'same-origin',
+        headers: { 'Accept': 'text/plain, application/json', 'X-Requested-With': 'XMLHttpRequest' },
+    };
+    if (body !== undefined) {
+        opts.headers['Content-Type'] = 'text/plain';
+        opts.body = JSON.stringify(body);
+    }
+    var res = await fetch(url, opts);
+    if (!res.ok) throw new Error(await readErrorMessage(res));
+    var text = await res.text();
+    return text ? decodeJsonPayload(text) : null;
+}
+
+function normalizeProfile(p) {
+    p = p || {};
+    return {
+        id: p.id || null,
+        name: p.name || '',
+        description: p.description || '',
+        builtIn: p.builtIn === true || p.builtIn === 'true',
+        typeRules: (ensureArray(p.typeRules) || []).map(function (r) {
+            return { dataType: r.dataType || '', action: r.action || 'AUTO' };
+        }),
+        fieldRules: (ensureArray(p.fieldRules) || []).map(function (r) {
+            return {
+                path: r.path || '', action: r.action || 'AUTO', when: r.when || '',
+                whenValues: (ensureArray(r.whenValues) || []).join(', '), label: r.label || '',
+            };
+        }),
+    };
+}
+
+function profileForServer(p) {
+    return {
+        id: p.id || undefined,
+        name: p.name,
+        description: p.description || undefined,
+        typeRules: p.typeRules.filter(function (r) { return r.dataType.trim(); }).map(function (r) {
+            return { dataType: r.dataType.trim(), action: r.action };
+        }),
+        fieldRules: p.fieldRules.filter(function (r) { return r.path.trim(); }).map(function (r) {
+            var out = { path: r.path.trim(), action: r.action };
+            if (r.when && r.when.trim()) {
+                out.when = r.when.trim();
+                var vals = r.whenValues.split(',').map(function (v) { return v.trim(); }).filter(Boolean);
+                if (vals.length) out.whenValues = vals;
+            }
+            return out;
+        }),
+    };
+}
+
+async function loadAnonProfiles() {
+    var list = await anonApi('GET', API_ANON_PROFILES);
+    return (ensureArray(list) || []).map(normalizeProfile);
+}
+
+async function checkCanManageProfiles() {
+    try {
+        var res = await fetch(API_ANON_CAN_MANAGE, {
+            credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' },
+        });
+        return res.ok;
+    } catch (e) {
+        return false;
+    }
+}
+
+async function anonymizeHL7(message, profileId, draftProfile) {
+    var body = { message: message };
+    if (draftProfile) {
+        body.profile = profileForServer(draftProfile);
+        if (!body.profile.name || !body.profile.name.trim()) body.profile.name = 'Unsaved profile';
+    } else {
+        body.profileId = profileId;
+    }
+    var r = await anonApi('POST', API_ANONYMIZE, body);
+    if (!r || typeof r.message !== 'string') throw new Error('Unexpected response from the anonymization service');
+    return {
+        message: r.message,
+        replacedValues: Number(r.replacedValues) || 0,
+        changedFields: ensureArray(r.changedFields) || [],
+        warnings: ensureArray(r.warnings) || [],
+    };
+}
+
+// ---------------------------------------------------------------------------
+// Anonymization — result banner
+// ---------------------------------------------------------------------------
+
+function AnonymizationBanner({ info, onRestore, messageText }) {
+    var _f = useState(false), showFields = _f[0], setShowFields = _f[1];
+    var _c = useState(false), copied = _c[0], setCopied = _c[1];
+    var fieldCount = info.changedFields.length;
+
+    var copy = useCallback(function () {
+        copyToClipboard(messageText).then(function () {
+            setCopied(true);
+            setTimeout(function () { setCopied(false); }, 1500);
+        }).catch(function () {});
+    }, [messageText]);
+
+    return (
+        <div style={{
+            fontSize: '12px', padding: '0.5rem 0.75rem', borderRadius: '4px',
+            background: 'var(--mi-info-bg-subtle)', border: '1px solid var(--mi-info-bg)',
+        }}>
+            <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                <span>
+                    <strong>Anonymized</strong> with profile &ldquo;{info.profileName}&rdquo;:{' '}
+                    {info.replacedValues} value{info.replacedValues !== 1 ? 's' : ''} in {fieldCount} field{fieldCount !== 1 ? 's' : ''} replaced.
+                </span>
+                <span className="mi-link" onClick={copy}>{copied ? 'Copied' : 'Copy message'}</span>
+                {fieldCount > 0 && (
+                    <span className="mi-link" onClick={function () { setShowFields(!showFields); }}>
+                        {showFields ? 'Hide fields' : 'Show fields'}
+                    </span>
+                )}
+                {info.original != null && <span className="mi-link" onClick={onRestore}>Restore original</span>}
+            </div>
+            {showFields && (
+                <div style={{ fontFamily: 'monospace', marginTop: '4px', opacity: 0.8, wordBreak: 'break-word' }}>
+                    {info.changedFields.join(', ')}
+                </div>
+            )}
+            {info.warnings.map(function (w, i) {
+                return <div key={i} style={{ color: 'var(--mi-warning)', marginTop: '4px' }}>&#9888; {w}</div>;
+            })}
+            <div style={{ opacity: 0.6, marginTop: '4px' }}>
+                Only the fields in the profile are replaced. Check free text and custom segments before you share the message.
+            </div>
+        </div>
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Anonymization — profile editor
+// ---------------------------------------------------------------------------
+
+function emptyProfile() {
+    return { id: null, name: '', description: '', builtIn: false, typeRules: [], fieldRules: [] };
+}
+
+function cloneProfile(p) {
+    return JSON.parse(JSON.stringify(p));
+}
+
+function ActionSelect({ value, onChange, disabled }) {
+    return (
+        <select value={value} disabled={disabled}
+                onChange={function (e) { onChange(e.target.value); }} style={{ width: '100%' }}>
+            {ANON_ACTIONS.map(function (a) { return <option key={a.value} value={a.value}>{a.label}</option>; })}
+        </select>
+    );
+}
+
+// resumeDraft: { selectedId, draft } kept by the parent after "Apply to message", so unsaved edits survive.
+function ProfileDialog({ profiles, initialId, resumeDraft, canManage, hasMessage, onClose, onSaved, onDeleted, onApply }) {
+    var initial = profiles.filter(function (p) { return p.id === initialId; })[0] || profiles[0] || emptyProfile();
+    var _s = useState(resumeDraft ? resumeDraft.selectedId : initial.id), selectedId = _s[0], setSelectedId = _s[1];
+    var _d = useState(function () { return cloneProfile(resumeDraft ? resumeDraft.draft : initial); }), draft = _d[0], setDraft = _d[1];
+    var _dirty = useState(!!resumeDraft), dirty = _dirty[0], setDirty = _dirty[1];
+    var _b = useState(false), busy = _b[0], setBusy = _b[1];
+    var _e = useState(null), error = _e[0], setError = _e[1];
+    var _q = useState(''), filter = _q[0], setFilter = _q[1];
+
+    var readOnly = draft.builtIn || !canManage;
+
+    var confirmDiscard = useCallback(function () {
+        return !dirty || window.confirm('Discard the unsaved changes to this profile?');
+    }, [dirty]);
+
+    var close = useCallback(function () {
+        if (confirmDiscard()) onClose();
+    }, [confirmDiscard, onClose]);
+
+    useEffect(function () {
+        function onKey(e) { if (e.key === 'Escape') close(); }
+        document.addEventListener('keydown', onKey);
+        return function () { document.removeEventListener('keydown', onKey); };
+    }, [close]);
+
+    function select(p) {
+        if (p.id === selectedId && !dirty) return;
+        if (!confirmDiscard()) return;
+        setSelectedId(p.id);
+        setDraft(cloneProfile(p));
+        setDirty(false);
+        setError(null);
+    }
+
+    function startNew(base) {
+        if (!confirmDiscard()) return;
+        var p = base ? cloneProfile(base) : emptyProfile();
+        p.id = null;
+        p.builtIn = false;
+        p.name = base ? base.name + ' (copy)' : '';
+        setSelectedId(null);
+        setDraft(p);
+        setDirty(true);
+        setError(null);
+    }
+
+    function update(changes) {
+        setDraft(function (prev) { return Object.assign({}, prev, changes); });
+        setDirty(true);
+    }
+
+    function updateRule(listName, index, changes) {
+        setDraft(function (prev) {
+            var list = prev[listName].slice();
+            list[index] = Object.assign({}, list[index], changes);
+            var next = Object.assign({}, prev);
+            next[listName] = list;
+            return next;
+        });
+        setDirty(true);
+    }
+
+    function removeRule(listName, index) {
+        setDraft(function (prev) {
+            var list = prev[listName].slice();
+            list.splice(index, 1);
+            var next = Object.assign({}, prev);
+            next[listName] = list;
+            return next;
+        });
+        setDirty(true);
+    }
+
+    function addRule(listName, rule) {
+        setDraft(function (prev) {
+            var next = Object.assign({}, prev);
+            next[listName] = prev[listName].concat([rule]);
+            return next;
+        });
+        setDirty(true);
+        setFilter('');
+    }
+
+    function save() {
+        if (!draft.name.trim()) { setError('Enter a profile name.'); return; }
+        setBusy(true);
+        setError(null);
+        anonApi('POST', API_ANON_PROFILES, profileForServer(draft)).then(function (saved) {
+            var p = normalizeProfile(saved);
+            setBusy(false);
+            setDirty(false);
+            setSelectedId(p.id);
+            setDraft(cloneProfile(p));
+            onSaved(p);
+        }).catch(function (err) {
+            setBusy(false);
+            setError(err.message || String(err));
+        });
+    }
+
+    function remove() {
+        if (!draft.id || !window.confirm('Delete the profile "' + draft.name + '" for all users?')) return;
+        setBusy(true);
+        setError(null);
+        anonApi('DELETE', API_ANON_PROFILES + '/' + encodeURIComponent(draft.id)).then(function () {
+            setBusy(false);
+            setDirty(false);
+            var rest = profiles.filter(function (p) { return p.id !== draft.id; });
+            var next = rest[0] || emptyProfile();
+            setSelectedId(next.id);
+            setDraft(cloneProfile(next));
+            onDeleted(draft.id);
+        }).catch(function (err) {
+            setBusy(false);
+            setError(err.message || String(err));
+        });
+    }
+
+    var q = filter.trim().toLowerCase();
+    var visibleFieldRules = draft.fieldRules.map(function (r, i) { return { rule: r, index: i }; }).filter(function (x) {
+        if (!q) return true;
+        return x.rule.path.toLowerCase().indexOf(q) > -1 || (x.rule.label || '').toLowerCase().indexOf(q) > -1
+            || x.rule.action.toLowerCase().indexOf(q) > -1;
+    });
+
+    var sectionTitle = { fontSize: '12px', fontWeight: 600, margin: '1rem 0 0.25rem 0', display: 'flex', alignItems: 'center', gap: '0.75rem' };
+    var hint = { fontSize: '11px', opacity: 0.6, margin: '0 0 0.4rem 0' };
+    var removeLink = { textDecoration: 'none', fontSize: '13px' };
+
+    return (
+        <div onMouseDown={function (e) { if (e.target === e.currentTarget) close(); }} style={{
+            position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 1000,
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+        }}>
+            <div role="dialog" aria-modal="true" aria-label="Anonymization profiles" style={{
+                width: 'min(1100px, 95vw)', height: '85vh', display: 'flex', flexDirection: 'column',
+                background: 'var(--mi-bg-input)', color: 'var(--mi-text-primary)',
+                border: '1px solid var(--mi-border)', borderRadius: '6px', boxShadow: '0 10px 30px rgba(0,0,0,0.3)',
+            }}>
+                {/* Title */}
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0.75rem 1rem', borderBottom: '1px solid var(--mi-border)' }}>
+                    <h3 style={{ margin: 0, fontSize: '14px', fontWeight: 600 }}>Anonymization profiles</h3>
+                    <span className="mi-link" onClick={close} style={{ textDecoration: 'none', fontSize: '16px' }} aria-label="Close">&#10005;</span>
+                </div>
+
+                <div style={{ flex: 1, display: 'flex', minHeight: 0 }}>
+                    {/* Profile list */}
+                    <div style={{ width: '220px', borderRight: '1px solid var(--mi-border)', overflow: 'auto', padding: '0.5rem' }}>
+                        {profiles.map(function (p) {
+                            var active = p.id === selectedId;
+                            return (
+                                <div key={p.id} onClick={function () { select(p); }} style={{
+                                    padding: '6px 8px', borderRadius: '4px', cursor: 'pointer', fontSize: '13px', marginBottom: '2px',
+                                    background: active ? 'var(--mi-bg-selected)' : undefined,
+                                }}>
+                                    {p.name}
+                                    {p.builtIn && <span style={{ opacity: 0.5, fontSize: '11px' }}> (built-in)</span>}
+                                </div>
+                            );
+                        })}
+                        {selectedId == null && (
+                            <div style={{ padding: '6px 8px', borderRadius: '4px', fontSize: '13px', background: 'var(--mi-bg-selected)', fontStyle: 'italic' }}>
+                                {draft.name || 'New profile'}
+                            </div>
+                        )}
+                        {canManage && (
+                            <div style={{ display: 'flex', gap: '6px', marginTop: '0.75rem', flexWrap: 'wrap' }}>
+                                <button className="btn" onClick={function () { startNew(null); }}>New</button>
+                                <button className="btn" onClick={function () { startNew(draft); }}>Duplicate</button>
+                                <button className="btn btn-danger" disabled={busy || !draft.id || draft.builtIn}
+                                        title={draft.builtIn ? 'The built-in profile cannot be deleted'
+                                            : !draft.id ? 'This profile is not saved yet' : 'Delete this profile for all users'}
+                                        onClick={remove}>Delete</button>
+                            </div>
+                        )}
+                    </div>
+
+                    {/* Editor */}
+                    <div style={{ flex: 1, overflow: 'auto', padding: '0.75rem 1rem' }}>
+                        {draft.builtIn && (
+                            <p style={Object.assign({}, hint, { opacity: 0.8 })}>
+                                The built-in profile is read-only.{canManage ? ' Duplicate it to make your own.' : ''}
+                            </p>
+                        )}
+                        {!canManage && (
+                            <p style={Object.assign({}, hint, { opacity: 0.8 })}>
+                                You can use these profiles. Changing them needs the &ldquo;manageAnonymizationProfiles&rdquo; permission.
+                            </p>
+                        )}
+
+                        <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '0.4rem 0.75rem', alignItems: 'center', fontSize: '12px' }}>
+                            <label htmlFor="mi-anon-name" style={{ fontWeight: 600, opacity: 0.6 }}>Name</label>
+                            <input id="mi-anon-name" value={draft.name} disabled={readOnly} maxLength={100}
+                                   onChange={function (e) { update({ name: e.target.value }); }} />
+                            <label htmlFor="mi-anon-desc" style={{ fontWeight: 600, opacity: 0.6 }}>Description</label>
+                            <textarea id="mi-anon-desc" value={draft.description} disabled={readOnly} rows={2}
+                                      maxLength={1000} style={{ resize: 'vertical', fontFamily: 'inherit' }}
+                                      onChange={function (e) { update({ description: e.target.value }); }} />
+                        </div>
+
+                        <div style={sectionTitle}>
+                            <span>Data type rules ({draft.typeRules.length})</span>
+                            {!readOnly && <span className="mi-link" onClick={function () { addRule('typeRules', { dataType: '', action: 'AUTO' }); }}>Add</span>}
+                        </div>
+                        <p style={hint}>Apply to every field of the data type in any segment, including fields the message version does not define yet (e.g. PID-40 in a v2.5 message).</p>
+                        <table className="mi-rule-table" style={{ maxWidth: '520px' }}>
+                            <thead><tr><th style={{ width: '120px' }}>Data type</th><th>Action</th><th style={{ width: '24px' }}></th></tr></thead>
+                            <tbody>
+                                {draft.typeRules.map(function (r, i) {
+                                    return (
+                                        <tr key={i}>
+                                            <td><input value={r.dataType} disabled={readOnly} placeholder="XPN"
+                                                       style={{ width: '100%', fontFamily: 'monospace' }}
+                                                       onChange={function (e) { updateRule('typeRules', i, { dataType: e.target.value.toUpperCase() }); }} /></td>
+                                            <td><ActionSelect value={r.action} disabled={readOnly} onChange={function (v) { updateRule('typeRules', i, { action: v }); }} /></td>
+                                            <td>{!readOnly && <span className="mi-link" style={removeLink} title="Remove" onClick={function () { removeRule('typeRules', i); }}>&#10005;</span>}</td>
+                                        </tr>
+                                    );
+                                })}
+                            </tbody>
+                        </table>
+
+                        <div style={sectionTitle}>
+                            <span>Field rules ({draft.fieldRules.length})</span>
+                            {!readOnly && <span className="mi-link" onClick={function () { addRule('fieldRules', { path: '', action: 'AUTO', when: '', whenValues: '', label: '' }); }}>Add</span>}
+                            <input value={filter} placeholder="Filter..." aria-label="Filter field rules"
+                                   onChange={function (e) { setFilter(e.target.value); }} style={{ marginLeft: 'auto', width: '180px', fontWeight: 'normal' }} />
+                        </div>
+                        <p style={hint}>
+                            Path: field (PID-5), component (PID-3.1) or subcomponent (PID-5.1.1). A field rule replaces the data type rule for that field;
+                            &ldquo;Keep&rdquo; exempts it. Condition: the rule applies only if the first component of that field of the same segment has one of the values.
+                        </p>
+                        <table className="mi-rule-table">
+                            <thead>
+                                <tr>
+                                    <th style={{ width: '110px' }}>Path</th>
+                                    <th>Field</th>
+                                    <th style={{ width: '190px' }}>Action</th>
+                                    <th style={{ width: '90px' }}>If field</th>
+                                    <th style={{ width: '130px' }}>has value</th>
+                                    <th style={{ width: '24px' }}></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {visibleFieldRules.map(function (x) {
+                                    var r = x.rule, i = x.index;
+                                    return (
+                                        <tr key={i}>
+                                            <td><input value={r.path} disabled={readOnly} placeholder="PID-5"
+                                                       style={{ width: '100%', fontFamily: 'monospace' }}
+                                                       onChange={function (e) { updateRule('fieldRules', i, { path: e.target.value.toUpperCase(), label: '' }); }} /></td>
+                                            <td style={{ opacity: 0.7 }}>{r.label}</td>
+                                            <td><ActionSelect value={r.action} disabled={readOnly} onChange={function (v) { updateRule('fieldRules', i, { action: v }); }} /></td>
+                                            <td><input value={r.when} disabled={readOnly} placeholder="OBX-2"
+                                                       style={{ width: '100%', fontFamily: 'monospace' }}
+                                                       onChange={function (e) { updateRule('fieldRules', i, { when: e.target.value.toUpperCase() }); }} /></td>
+                                            <td><input value={r.whenValues} disabled={readOnly || !r.when} placeholder="TX, FT"
+                                                       style={{ width: '100%', fontFamily: 'monospace' }}
+                                                       onChange={function (e) { updateRule('fieldRules', i, { whenValues: e.target.value }); }} /></td>
+                                            <td>{!readOnly && <span className="mi-link" style={removeLink} title="Remove" onClick={function () { removeRule('fieldRules', i); }}>&#10005;</span>}</td>
+                                        </tr>
+                                    );
+                                })}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                {/* Footer */}
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.6rem 1rem', borderTop: '1px solid var(--mi-border)' }}>
+                    {error && <span style={{ color: 'var(--mi-error-dark)', fontSize: '12px', flex: 1 }}>{error}</span>}
+                    {!error && <span style={{ flex: 1, fontSize: '11px', opacity: 0.6 }}>{dirty ? 'Unsaved changes' : ''}</span>}
+                    {hasMessage && (
+                        <button className="btn" disabled={busy} title="Anonymize the current message with this profile, including unsaved changes"
+                                onClick={function () { onApply(draft, dirty, selectedId); }}>Apply to message</button>
+                    )}
+                    <button className="btn" onClick={close}>Close</button>
+                    {!readOnly && (
+                        <button className="btn btn-primary" disabled={busy || !dirty} onClick={save}>{busy ? 'Saving...' : 'Save'}</button>
+                    )}
+                </div>
+            </div>
+        </div>
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Inspector view
+// ---------------------------------------------------------------------------
+
 function InspectorView(props) {
     var _m = useState(''), messageInput = _m[0], setMessageInput = _m[1];
     var _r = useState(null), result = _r[0], setResult = _r[1];
@@ -1341,6 +1835,90 @@ function InspectorView(props) {
         setRevealPath({ path: path, key: revealCounter.current });
     }, []);
     var deepLinkTriggered = useRef(false);
+
+    // Anonymization
+    var _ap = useState(null), anonProfiles = _ap[0], setAnonProfiles = _ap[1];
+    var _apid = useState(function () {
+        try { return localStorage.getItem(ANON_PROFILE_KEY) || DEFAULT_PROFILE_ID; } catch (e) { return DEFAULT_PROFILE_ID; }
+    }), anonProfileId = _apid[0], setAnonProfileId = _apid[1];
+    var _acm = useState(false), canManageProfiles = _acm[0], setCanManageProfiles = _acm[1];
+    var _ai = useState(null), anonInfo = _ai[0], setAnonInfo = _ai[1];
+    var _ab = useState(false), anonBusy = _ab[0], setAnonBusy = _ab[1];
+    var _aerr = useState(null), anonError = _aerr[0], setAnonError = _aerr[1];
+    var _pd = useState(false), profileDialogOpen = _pd[0], setProfileDialogOpen = _pd[1];
+    var resumeDraftRef = useRef(null);
+
+    useEffect(function () {
+        loadAnonProfiles().then(setAnonProfiles).catch(function (err) {
+            setAnonError('Anonymization profiles could not be loaded: ' + (err.message || err));
+        });
+        checkCanManageProfiles().then(setCanManageProfiles);
+    }, []);
+
+    var selectedProfile = useMemo(function () {
+        if (!anonProfiles) return null;
+        return anonProfiles.filter(function (p) { return p.id === anonProfileId; })[0] || anonProfiles[0] || null;
+    }, [anonProfiles, anonProfileId]);
+
+    var chooseProfile = useCallback(function (id) {
+        setAnonProfileId(id);
+        try { localStorage.setItem(ANON_PROFILE_KEY, id); } catch (e) { /* */ }
+    }, []);
+
+    // draft: anonymize with a profile from the editor (possibly unsaved) instead of the selected one.
+    var runAnonymize = useCallback(function (draft, unsaved) {
+        if (!messageInput || !messageInput.trim()) return;
+        // Anonymizing again starts from the original, so switching profiles does not stack replacements.
+        var source = anonInfo && anonInfo.original != null ? anonInfo.original : messageInput;
+        var profileName = draft ? (draft.name || 'Unsaved profile') + (unsaved ? ' (unsaved)' : '')
+            : (selectedProfile ? selectedProfile.name : 'Default');
+        setAnonBusy(true);
+        setAnonError(null);
+        anonymizeHL7(source, selectedProfile ? selectedProfile.id : DEFAULT_PROFILE_ID, draft).then(function (r) {
+            setAnonBusy(false);
+            setSelectedNode(null);
+            setTextareaSelRange(null);
+            setMessageInput(r.message);
+            setAnonInfo({
+                original: source, profileName: profileName, replacedValues: r.replacedValues,
+                changedFields: r.changedFields, warnings: r.warnings,
+            });
+        }).catch(function (err) {
+            setAnonBusy(false);
+            setAnonError(err.message || String(err));
+        });
+    }, [messageInput, anonInfo, selectedProfile]);
+
+    var restoreOriginal = useCallback(function () {
+        if (!anonInfo || anonInfo.original == null) return;
+        setSelectedNode(null);
+        setTextareaSelRange(null);
+        setMessageInput(anonInfo.original);
+        setAnonInfo(null);
+    }, [anonInfo]);
+
+    var handleProfileSaved = useCallback(function (saved) {
+        resumeDraftRef.current = null;
+        loadAnonProfiles().then(setAnonProfiles).catch(function () {});
+        chooseProfile(saved.id);
+    }, [chooseProfile]);
+
+    var handleProfileDeleted = useCallback(function (id) {
+        loadAnonProfiles().then(setAnonProfiles).catch(function () {});
+        if (id === anonProfileId) chooseProfile(DEFAULT_PROFILE_ID);
+    }, [anonProfileId, chooseProfile]);
+
+    var handleApplyFromDialog = useCallback(function (draft, dirty, selectedId) {
+        resumeDraftRef.current = dirty ? { draft: cloneProfile(draft), selectedId: selectedId } : null;
+        if (!dirty && draft.id) chooseProfile(draft.id);
+        setProfileDialogOpen(false);
+        runAnonymize(draft, dirty || !draft.id);
+    }, [chooseProfile, runAnonymize]);
+
+    var closeProfileDialog = useCallback(function () {
+        resumeDraftRef.current = null;
+        setProfileDialogOpen(false);
+    }, []);
 
     useEffect(function () {
         if (deepLinkTriggered.current) return;
@@ -1524,8 +2102,50 @@ function InspectorView(props) {
                             {result.messageDescription ? ' — ' + result.messageDescription : ''}
                         </span>
                     )}
+                    {anonProfiles && anonProfiles.length > 0 && (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            <select aria-label="Anonymization profile" value={selectedProfile ? selectedProfile.id : ''}
+                                    onChange={function (e) { chooseProfile(e.target.value); }} style={{ width: 'auto', maxWidth: '220px' }}>
+                                {anonProfiles.map(function (p) {
+                                    return <option key={p.id} value={p.id}>{p.name}{p.builtIn ? ' (built-in)' : ''}</option>;
+                                })}
+                            </select>
+                            <button className="btn btn-primary" disabled={anonBusy || !messageInput || !messageInput.trim()}
+                                    title="Replace personal data in the message with the selected profile"
+                                    onClick={function () { runAnonymize(null, false); }}>
+                                {anonBusy ? 'Anonymizing...' : 'Anonymize'}
+                            </button>
+                            <button className="btn" title="View and edit anonymization profiles"
+                                    onClick={function () { setProfileDialogOpen(true); }}>Profiles...</button>
+                        </div>
+                    )}
                 </div>
             </div>
+
+            {anonError && (
+                <div style={{
+                    color: 'var(--mi-error-dark)', background: 'var(--mi-error-bg-subtle)',
+                    padding: '0.5rem 0.75rem', borderRadius: '4px', fontSize: '13px',
+                }}>
+                    {anonError}
+                </div>
+            )}
+
+            {anonInfo && <AnonymizationBanner info={anonInfo} onRestore={restoreOriginal} messageText={messageInput} />}
+
+            {profileDialogOpen && anonProfiles && (
+                <ProfileDialog
+                    profiles={anonProfiles}
+                    initialId={selectedProfile ? selectedProfile.id : DEFAULT_PROFILE_ID}
+                    resumeDraft={resumeDraftRef.current}
+                    canManage={canManageProfiles}
+                    hasMessage={!!(messageInput && messageInput.trim())}
+                    onClose={closeProfileDialog}
+                    onSaved={handleProfileSaved}
+                    onDeleted={handleProfileDeleted}
+                    onApply={handleApplyFromDialog}
+                />
+            )}
 
             {/* Input area */}
             {inputCollapsed && result ? (
@@ -1545,7 +2165,7 @@ function InspectorView(props) {
                     )}
                     <HL7SyntaxTextarea
                         value={messageInput}
-                        onChange={function (e) { setMessageInput(e.target.value); }}
+                        onChange={function (e) { setMessageInput(e.target.value); setAnonInfo(null); }}
                         onClick={handleTextareaClick}
                         placeholder="Paste HL7v2 message here..."
                         rows={8}

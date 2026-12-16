@@ -214,6 +214,44 @@ public final class HL7SegmentDefs {
         return seg.fields.get(fieldNum);
     }
 
+    /**
+     * Like {@link #getFieldDef}, but falls back to the newest version that defines the field.
+     * Senders often fill fields that only later versions define (e.g. PID-40 in a v2.5 message).
+     */
+    public static FieldDef findFieldDef(String version, String segCode, int fieldNum) {
+        FieldDef def = version != null ? getFieldDef(version, segCode, fieldNum) : null;
+        if (def != null) return def;
+        List<String> versions = new ArrayList<>();
+        for (String v : versionData.keySet()) {
+            if (!v.startsWith("_")) versions.add(v);
+        }
+        versions.sort(HL7SegmentDefs::compareVersions);
+        for (int i = versions.size() - 1; i >= 0; i--) {
+            def = getFieldDef(versions.get(i), segCode, fieldNum);
+            if (def != null) return def;
+        }
+        return null;
+    }
+
+    private static int compareVersions(String a, String b) {
+        String[] pa = a.split("\\.");
+        String[] pb = b.split("\\.");
+        for (int i = 0; i < Math.max(pa.length, pb.length); i++) {
+            int na = i < pa.length ? parseIntSafe(pa[i]) : 0;
+            int nb = i < pb.length ? parseIntSafe(pb[i]) : 0;
+            if (na != nb) return Integer.compare(na, nb);
+        }
+        return 0;
+    }
+
+    private static int parseIntSafe(String s) {
+        try {
+            return Integer.parseInt(s);
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
     public static SegmentDef getSegmentDef(String version, String segCode) {
         Map<String, SegmentDef> segs = resolveVersion(version);
         SegmentDef seg = segs != null ? segs.get(segCode) : null;

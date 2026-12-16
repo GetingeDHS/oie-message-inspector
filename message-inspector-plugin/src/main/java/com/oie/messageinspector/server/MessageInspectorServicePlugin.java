@@ -13,6 +13,7 @@ public class MessageInspectorServicePlugin implements ServicePlugin {
 
     public static final String PLUGIN_NAME = "Message Inspector";
     public static final String PERMISSION_ACCESS = "accessInspector";
+    public static final String PERMISSION_MANAGE_PROFILES = "manageAnonymizationProfiles";
 
     @Override
     public String getPluginPointName() {
@@ -45,10 +46,21 @@ public class MessageInspectorServicePlugin implements ServicePlugin {
         ExtensionPermission accessPerm = new ExtensionPermission(
                 PLUGIN_NAME,
                 PERMISSION_ACCESS,
-                "Access the Message Inspector",
-                new String[] { "accessInspector", "checkAccess" },
-                new String[] { "Access Inspector", "Check Access" });
+                "Access the Message Inspector and anonymize messages",
+                new String[] { "accessInspector", "checkAccess", "getFieldDescription",
+                        "anonymizeMessage", "getAnonymizationProfiles" },
+                new String[] { "Access Inspector", "Check Access", "Get Field Description",
+                        "Anonymize HL7 Message", "Get Anonymization Profiles" });
 
-        return new ExtensionPermission[] { accessPerm };
+        ExtensionPermission manageProfilesPerm = new ExtensionPermission(
+                PLUGIN_NAME,
+                PERMISSION_MANAGE_PROFILES,
+                "Create, change and delete the shared anonymization profiles",
+                new String[] { "checkManageAnonymizationProfiles", "saveAnonymizationProfile",
+                        "deleteAnonymizationProfile" },
+                new String[] { "Check Manage Anonymization Profiles", "Save Anonymization Profile",
+                        "Delete Anonymization Profile" });
+
+        return new ExtensionPermission[] { accessPerm, manageProfilesPerm };
     }
 }

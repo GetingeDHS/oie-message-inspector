@@ -1,0 +1,87 @@
+{
+  "id": "default",
+  "name": "Default",
+  "description": "Patient, next of kin, guarantor, insured person and staff data. Type rules cover every name, person, address, phone and identifier field; field rules add dates of birth, social security numbers, sensitive demographics and free text, and keep insurance company and ordering facility data.",
+  "builtIn": true,
+  "typeRules": [
+    { "dataType": "XPN", "action": "NAME" },
+    { "dataType": "XCN", "action": "NAME" },
+    { "dataType": "PPN", "action": "NAME" },
+    { "dataType": "NDL", "action": "NAME" },
+    { "dataType": "CNN", "action": "NAME" },
+    { "dataType": "XAD", "action": "ADDRESS" },
+    { "dataType": "XTN", "action": "PHONE" },
+    { "dataType": "CX", "action": "PSEUDONYM" },
+    { "dataType": "DLN", "action": "PSEUDONYM" }
+  ],
+  "fieldRules": [
+    { "path": "PID-7", "action": "DATE" },
+    { "path": "PID-10", "action": "CLEAR" },
+    { "path": "PID-12", "action": "CLEAR" },
+    { "path": "PID-17", "action": "CLEAR" },
+    { "path": "PID-19", "action": "PSEUDONYM" },
+    { "path": "PID-22", "action": "CLEAR" },
+    { "path": "PID-23", "action": "CLEAR" },
+    { "path": "PID-29", "action": "DATE" },
+    { "path": "PID-40", "action": "PHONE" },
+
+    { "path": "PD1-14", "action": "CLEAR" },
+
+    { "path": "NK1-10", "action": "CLEAR" },
+    { "path": "NK1-13", "action": "CLEAR" },
+    { "path": "NK1-16", "action": "DATE" },
+    { "path": "NK1-25", "action": "CLEAR" },
+    { "path": "NK1-28", "action": "CLEAR" },
+    { "path": "NK1-35", "action": "CLEAR" },
+    { "path": "NK1-37", "action": "PSEUDONYM" },
+    { "path": "NK1-38", "action": "CLEAR" },
+
+    { "path": "NTE-3", "action": "TEXT" },
+
+    { "path": "IN1-3", "action": "KEEP" },
+    { "path": "IN1-5", "action": "KEEP" },
+    { "path": "IN1-7", "action": "KEEP" },
+    { "path": "IN1-11", "action": "CLEAR" },
+    { "path": "IN1-18", "action": "DATE" },
+    { "path": "IN1-36", "action": "PSEUDONYM" },
+    { "path": "IN1-52", "action": "CLEAR" },
+
+    { "path": "IN2-2", "action": "PSEUDONYM" },
+    { "path": "IN2-6", "action": "PSEUDONYM" },
+    { "path": "IN2-8", "action": "PSEUDONYM" },
+    { "path": "IN2-10", "action": "PSEUDONYM" },
+    { "path": "IN2-25", "action": "KEEP" },
+    { "path": "IN2-39", "action": "CLEAR" },
+    { "path": "IN2-42", "action": "CLEAR" },
+    { "path": "IN2-46", "action": "CLEAR" },
+    { "path": "IN2-69", "action": "CLEAR" },
+    { "path": "IN2-70", "action": "CLEAR" },
+    { "path": "IN2-71", "action": "CLEAR" },
+
+    { "path": "IN3-15", "action": "CLEAR" },
+    { "path": "IN3-21", "action": "CLEAR" },
+
+    { "path": "GT1-8", "action": "DATE" },
+    { "path": "GT1-12", "action": "PSEUDONYM" },
+    { "path": "GT1-21", "action": "CLEAR" },
+    { "path": "GT1-24", "action": "DATE" },
+    { "path": "GT1-27", "action": "CLEAR" },
+    { "path": "GT1-41", "action": "CLEAR" },
+    { "path": "GT1-44", "action": "CLEAR" },
+    { "path": "GT1-49", "action": "CLEAR" },
+    { "path": "GT1-51", "action": "CLEAR" },
+    { "path": "GT1-55", "action": "CLEAR" },
+    { "path": "GT1-56", "action": "CLEAR" },
+
+    { "path": "OBX-5", "action": "TEXT", "when": "OBX-2", "whenValues": ["TX", "FT", "ST"] },
+    { "path": "OBX-5.5", "action": "CLEAR", "when": "OBX-2", "whenValues": ["ED"] },
+    { "path": "OBR-13", "action": "TEXT" },
+
+    { "path": "ACC-3", "action": "CLEAR" },
+    { "path": "ACC-8", "action": "TEXT" },
+    { "path": "ACC-9", "action": "CLEAR" },
+
+    { "path": "ORC-22", "action": "KEEP" },
+    { "path": "ORC-23", "action": "KEEP" }
+  ]
+}

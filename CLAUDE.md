@@ -10,7 +10,7 @@ mvn clean package
 
 The ZIP lands in `message-inspector-plugin/target/` — extract into OIE `extensions/` directory and restart server.
 
-There are no unit tests yet. Test manually by installing the extension and parsing HL7 messages in the Web Client.
+Unit tests (JUnit 5) cover the anonymizer: `src/test/java/.../anonymization/HL7AnonymizerTest.java`. Everything else is tested manually by installing the extension and parsing HL7 messages in the Web Client.
 
 ## Project Structure
 
@@ -35,14 +35,20 @@ oie-message-inspector/
 │   │   ├── plugin.xml                   # OIE plugin descriptor
 │   │   ├── hl7-tables.json             # Coded value tables (from HL7 THO, CC0)
 │   │   ├── hl7-segment-definitions.json # Field/component defs (from HL7 DB, CC BY 4.0)
-│   │   └── hl7-field-descriptions.json  # Detailed field texts (from HL7 DB, CC BY 4.0)
+│   │   ├── hl7-field-descriptions.json  # Detailed field texts (from HL7 DB, CC BY 4.0)
+│   │   └── anonymization-default-profile.json # Built-in, read-only anonymization profile
 │   ├── src/main/java/com/oie/messageinspector/
+│   │   ├── anonymization/
+│   │   │   ├── HL7Anonymizer.java              # Rule-driven anonymization on the raw ER7 text (no OIE deps)
+│   │   │   └── AnonymizationProfiles.java      # Default profile, JSON, validation, field labels
 │   │   ├── server/
+│   │   │   ├── AnonymizationProfileStore.java  # Custom profiles in the OIE configuration table
 │   │   │   ├── InspectorParseEngine.java       # HL7 parsing, tree building, validation
-│   │   │   ├── InspectorServlet.java           # REST endpoints (check, parse, field-description)
+│   │   │   ├── InspectorServlet.java           # REST endpoints (check, parse, field-description, anonymization)
 │   │   │   ├── InspectorServletInterface.java  # JAX-RS interface
 │   │   │   └── MessageInspectorServicePlugin.java # Server plugin lifecycle + RBAC permission
 │   │   ├── shared/
+│   │   │   ├── AnonymizationProfile.java       # Profile model (type rules, field rules, actions)
 │   │   │   ├── InspectorParseResult.java       # JSON response model (TreeNode, TableEntry, ValidationSummary)
 │   │   │   ├── HL7SegmentDefs.java             # Segment/field/component reference data (eager-loaded)
 │   │   │   ├── HL7FieldDescriptions.java       # Detailed field descriptions (lazy-loaded)
@@ -74,6 +80,7 @@ oie-message-inspector/
 - **DCO**: All commits require `Signed-off-by` (enforced by CI). See CONTRIBUTING.md.
 - **Java**: 17, all OIE/Mirth dependencies as `provided` scope
 - **Frontend**: Single JSX file (`plugin.jsx`), bundled via esbuild to `plugin.js`. Uses `platform.React` from `@oie/web-shell` — no npm React dependency. Must rebuild after every JSX change.
+- **Styling**: Use the Web Client's own styles: component classes (`.btn`, `.btn-primary`, `.btn-danger`, …) and its global `input`/`select`/`textarea` styling (theme-aware, `select` draws its arrow as a background image). Don't add classes that set `background` on form controls; `width: 100%` is the host default, override it inline where a control should be narrower. Own `--mi-*` variables only for inspector-specific visuals.
 
 ## OIE-Specific Patterns
 
@@ -98,8 +105,10 @@ Segment defs cover v2.1–v2.9. Field descriptions only available v2.5–v2.9 (o
 
 ## RBAC
 
-- Single permission `accessInspector` registered in `MessageInspectorServicePlugin.getExtensionPermissions()`
-- All three endpoints (`/check`, `/parse`, `/field-description`) gated via `@MirthOperation(permission = "accessInspector")`
+- Two permissions registered in `MessageInspectorServicePlugin.getExtensionPermissions()`:
+  - `accessInspector`: `/check`, `/parse`, `/field-description`, `/anonymize`, `GET /anonymization/profiles`
+  - `manageAnonymizationProfiles`: `GET /anonymization/can-manage` (probe), `POST /anonymization/profiles`, `DELETE /anonymization/profiles/{id}`
+- Endpoints are gated via `@MirthOperation(permission = ...)`; a new operation must also be listed in its `ExtensionPermission`
 - `GET /check` is a lightweight access probe — returns 200 if authorized, 403 if not
 - `register()` in `plugin.jsx` fetches `/check` before registering the tab; unauthorized users never see the nav item
 - The Diridium RBAC plugin automatically picks up the permission in its role editor
@@ -114,6 +123,16 @@ Segment defs cover v2.1–v2.9. Field descriptions only available v2.5–v2.9 (o
 6. Clicking a tree node highlights the corresponding text range in the raw message textarea
 7. On field click, frontend fetches detailed description via `GET /api/extensions/message-inspector/field-description`
 8. Message Browser integration: `platform.registerMessageAction()` adds "Inspect Message" action to any message
+9. Anonymize: `POST /anonymize` with `{message, profileId}` (or an inline `profile` for unsaved editor changes) returns the changed message, which replaces the textarea content and is parsed again; the original is kept in the frontend for "Restore original"
+
+## Anonymization
+
+- `HL7Anonymizer` works on the raw text, never on a HAPI re-encoding, so the message structure stays byte-identical outside the replaced values
+- Field data types come from `HL7SegmentDefs.findFieldDef()`, which falls back to the newest version defining the field (PID-40 in a v2.5 message)
+- A matching field rule (whole field) wins over component rules, which win over the data type rule; `KEEP` exempts a field
+- The anonymization endpoints send and receive JSON as `text/plain` and serialize with Jackson themselves, so OIE's XStream JSON writer does not wrap the documents
+- Custom profiles: one JSON array in the OIE configuration table (category = plugin name, key `anonymizationProfiles`). The default profile is never stored
+- Never log or echo message content in errors: it is patient data
 
 ## Field Resolution Priority
 

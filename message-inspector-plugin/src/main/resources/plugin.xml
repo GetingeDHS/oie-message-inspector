@@ -8,7 +8,7 @@
     <pluginVersion>${parsedVersion.majorVersion}.${parsedVersion.minorVersion}.${parsedVersion.incrementalVersion}</pluginVersion>
     <mirthVersion>${oie.compatibleVersions}</mirthVersion>
     <url>https://www.getinge.com</url>
-    <description>Structured tree view with field-level descriptions, table lookups, and validation for HL7v2 messages.</description>
+    <description>Structured tree view with field-level descriptions, table lookups, validation, and anonymization for HL7v2 messages.</description>
 
     <serverClasses>
         <string>com.oie.messageinspector.server.MessageInspectorServicePlugin</string>
