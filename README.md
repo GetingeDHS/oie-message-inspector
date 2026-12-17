@@ -14,8 +14,47 @@ An [Open Integration Engine (OIE)](https://github.com/OpenIntegrationEngine/engi
 - **Table Lookups** — HL7 coded value tables with scroll-to-match for the current value
 - **Tree-to-Text Navigation** — Click a tree node to highlight the corresponding text in the raw message
 - **Message Browser Integration** — "Inspect Message" action in the OIE Message Browser (API 4.7+)
-- **RBAC** — Tab is hidden for users without the `accessInspector` permission
+- **Anonymization** — Replace personal data in the open message with one click, driven by shared profiles (see below)
+- **RBAC** — Tab is hidden for users without the `accessInspector` permission; changing anonymization profiles needs `manageAnonymizationProfiles`
 - **All HL7v2 Versions** — Complete support from v2.1 through v2.9
+
+## Anonymization
+
+**Anonymize** replaces personal data in the message shown in the inspector, for example before you attach it to a ticket. The message stored in OIE is not changed. **Restore original** brings the original back until you edit the text.
+
+- The message is changed in place, not re-encoded: delimiters, line endings, escape sequences, repetitions and empty components stay as they are.
+- Replacements are consistent within a message: the same patient ID gets the same pseudonym in PID-3, MRG-1 and IN1-49, the same name the same placeholder name.
+- Pseudonyms keep length and character classes (digits stay digits), so length and format checks still pass. They are random, not derived from the original value. Check digits are not recalculated.
+- Code components stay: identifier type and assigning authority (CX.4/CX.5), name type, address type, country, phone use codes, titles such as "Dr.".
+- Segments without a known definition and without field rules (custom Z-segments) are reported and left unchanged. Free text is only replaced where a rule says so: check the result before you share it.
+
+### Profiles
+
+A profile has **data type rules** (e.g. every XPN field is a name) and **field rules** for single fields, components or subcomponents (`PID-7`, `PID-3.1`, `OBX-5.5`), optionally with a condition on another field of the segment (`OBX-5` only if `OBX-2` is `TX`, `FT` or `ST`). A field rule replaces the data type rule for its field; the action *Keep* exempts a field. Data type rules also cover fields that only later HL7 versions define, such as PID-40 in a v2.5 message.
+
+| Action | Effect |
+|---|---|
+| Placeholder name | Family, given and middle names become placeholder names; XCN/XON identifiers become pseudonyms |
+| Placeholder address | Street, city and postal code are replaced; other designation, county and census tract are cleared |
+| Placeholder phone / e-mail | Phone numbers become pseudonyms, e-mail addresses `anonymizedN@example.org` |
+| Pseudonym | Random value of the same format |
+| Year only | `19650312` becomes `19650101`; precision and time zone stay |
+| Replace text | The whole field becomes `ANONYMIZED` |
+| Clear | The value is removed |
+| Keep | Exception from a data type rule |
+| Auto | Chooses one of the above from the data type |
+
+The built-in **Default** profile covers:
+
+- **Data types**: every XPN, XCN, PPN, NDL and CNN (names of patients, relatives, insured persons, guarantors and staff), XAD (addresses), XTN (phone, e-mail), CX and DLN (patient, case, visit and other identifiers), in all segments
+- **PID**: date of birth and death (year only), race, county, religion, ethnic group, birth place (cleared), SSN (pseudonym), PID-40 telecommunication
+- **NK1, GT1, IN1, IN2, IN3**: dates of birth, social security and insurance numbers, employers, birth places, sensitive demographics, contact persons
+- **NTE-3**, **OBR-13**, **ACC-8**: free text replaced; **OBX-5** replaced for text results (TX, FT, ST) and emptied for embedded documents (ED); accident location and "brought in by" cleared
+- **Kept**: insurance company (IN1-3, IN1-5, IN1-7, IN2-25) and ordering facility (ORC-22, ORC-23)
+
+Profiles are stored on the OIE server (configuration table) and shared by all users. The built-in profile is read-only; duplicate it to make your own. Everyone with `accessInspector` can use the profiles; creating, changing and deleting them needs the `manageAnonymizationProfiles` permission. In the profile editor, **Apply to message** tries a profile, including unsaved changes, on the open message.
+
+The REST API offers the same: `POST /api/extensions/message-inspector/anonymize` with the text/plain body `{"message": "...", "profileId": "default"}`.
 
 ## Building
 

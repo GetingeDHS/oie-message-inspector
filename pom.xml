@@ -14,10 +14,10 @@
     <packaging>pom</packaging>
 
     <name>Message Inspector</name>
-    <description>Structured tree view with field-level descriptions, table lookups, and validation for HL7v2 messages.</description>
+    <description>Structured tree view with field-level descriptions, table lookups, validation, and anonymization for HL7v2 messages.</description>
 
     <properties>
-        <revision>1.0.1</revision>
+        <revision>1.1.0</revision>
         <!-- OIE matches major.minor.patch exactly against this list; add patch releases explicitly -->
         <oie.compatibleVersions>4.6.0, 4.7.0</oie.compatibleVersions>
         <mirth.version>4.5.2</mirth.version>
@@ -122,6 +122,12 @@
                 <artifactId>hapi-structures-v26</artifactId>
                 <version>2.3</version>
                 <scope>provided</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.junit.jupiter</groupId>
+                <artifactId>junit-jupiter</artifactId>
+                <version>5.14.5</version>
+                <scope>test</scope>
             </dependency>
         </dependencies>
     </dependencyManagement>
