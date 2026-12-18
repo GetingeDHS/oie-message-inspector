@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2026 Getinge IT Solutions GmbH
+#
+# Groups the automatically generated release notes by pull request label.
+# A pull request goes into the first category whose labels it has; PRs
+# without a matching label end up under "Maintenance".
+changelog:
+  categories:
+    - title: New features
+      labels:
+        - enhancement
+    - title: Bug fixes
+      labels:
+        - bug
+    - title: Dependency updates
+      labels:
+        - dependencies
+    - title: Maintenance
+      labels:
+        - '*'

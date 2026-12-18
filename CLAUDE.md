@@ -23,6 +23,7 @@ oie-message-inspector/
 ├── .github/
 │   ├── CODEOWNERS                       # Auto-requested reviewers
 │   ├── dependabot.yml                   # Weekly updates: actions, Maven build plugins, npm (OIE-provided libs ignored)
+│   ├── release.yml                      # Release notes categories by PR label (enhancement, bug, dependencies, rest)
 │   └── workflows/
 │       ├── build.yml                    # Maven build on push/PR to main, uploads ZIP artifact
 │       ├── codeql.yml                   # CodeQL for Java, JS and workflows (PR, main, weekly)
@@ -78,6 +79,7 @@ oie-message-inspector/
    */
   ```
 - **DCO**: All commits require `Signed-off-by` (enforced by CI). See CONTRIBUTING.md.
+- **PR labels**: `enhancement` for features, `bug` for fixes. They pick the release notes section (`.github/release.yml`); unlabeled PRs land under "Maintenance".
 - **Java**: 17, all OIE/Mirth dependencies as `provided` scope
 - **Frontend**: Single JSX file (`plugin.jsx`), bundled via esbuild to `plugin.js`. Uses `platform.React` from `@oie/web-shell` — no npm React dependency. Must rebuild after every JSX change.
 - **Styling**: Use the Web Client's own styles: component classes (`.btn`, `.btn-primary`, `.btn-danger`, …) and its global `input`/`select`/`textarea` styling (theme-aware, `select` draws its arrow as a background image). Don't add classes that set `background` on form controls; `width: 100%` is the host default, override it inline where a control should be narrower. Own `--mi-*` variables only for inspector-specific visuals.
