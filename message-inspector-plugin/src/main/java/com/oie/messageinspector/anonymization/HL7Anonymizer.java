@@ -50,6 +50,27 @@ public final class HL7Anonymizer {
     private static final String[] CITIES = {
         "Anytown", "Example City", "Sampleville", "Testville", "Demo City" };
 
+    /** v2.1/v2.2 composite types and the current type with the same component layout. */
+    private static final Map<String, String> LEGACY_TYPES = Map.ofEntries(
+            Map.entry("PN", "XPN"),
+            Map.entry("AD", "XAD"),
+            Map.entry("TN", "XTN"),
+            Map.entry("CN", "XCN"),
+            Map.entry("CN_PHYSICIAN", "XCN"),
+            Map.entry("CN_PERSON", "XCN"),
+            Map.entry("CM_PRACTITIONER", "XCN"),
+            Map.entry("CK", "CX"),
+            Map.entry("CK_PAT_ID", "CX"),
+            Map.entry("CK_ACCOUNT_NO", "CX"),
+            Map.entry("CM_PAT_ID", "CX"),
+            Map.entry("CM_PAT_ID_0192", "CX"),
+            Map.entry("COMP_ID_DIGIT", "CX"),
+            Map.entry("CM_LICENSE_NO", "DLN"),
+            Map.entry("CM_NDL", "NDL"));
+
+    /** Types too generic to say what a field holds; the field's type in the newest version is used instead. */
+    private static final Set<String> GENERIC_TYPES = Set.of("ST", "ID", "IS", "NM", "CM");
+
     private HL7Anonymizer() {}
 
     /** Outcome of one anonymization. */
@@ -263,9 +284,7 @@ public final class HL7Anonymizer {
             List<CompiledRule> rules = fieldRules.get(segName + "-" + fieldNum);
             boolean ruleMatched = false;
             String current = value;
-            String fieldType = null;
-            HL7SegmentDefs.FieldDef def = HL7SegmentDefs.findFieldDef(version, segName, fieldNum);
-            if (def != null && def.dataType != null) fieldType = def.dataType.trim().toUpperCase(Locale.ROOT);
+            String fieldType = effectiveType(segName, fieldNum);
 
             if (rules != null) {
                 // A matching whole-field rule wins; otherwise component rules apply one after another.
@@ -294,6 +313,41 @@ public final class HL7Anonymizer {
                 if (typeAction != null) return applyToField(current, typeAction, fieldType);
             }
             return current;
+        }
+
+        /**
+         * The data type that rules and replacements use for a field. v2.1 and v2.2 named the
+         * composite types differently (AD, PN, CN_PHYSICIAN, CM_PAT_ID ...) or used generic types
+         * (ST, ID, NM, CM) for fields that later versions type as XPN, CX and so on; both are mapped
+         * to the current type, so type rules such as "XAD" also cover a v2.2 PID-11. Fields withdrawn
+         * in the message version (type "-") get the type of the newest version that still defines it.
+         */
+        private String effectiveType(String segName, int fieldNum) {
+            HL7SegmentDefs.FieldDef def = HL7SegmentDefs.findTypedFieldDef(version, segName, fieldNum);
+            String type = def != null && def.dataType != null ? def.dataType.trim().toUpperCase(Locale.ROOT) : null;
+            if (type == null) return null;
+            String alias = LEGACY_TYPES.get(type);
+            if (alias != null) return alias;
+            if (GENERIC_TYPES.contains(type) && isLegacyVersion()) {
+                HL7SegmentDefs.FieldDef current = HL7SegmentDefs.findTypedFieldDef(null, segName, fieldNum);
+                if (current != null && current.dataType != null) {
+                    String t = current.dataType.trim().toUpperCase(Locale.ROOT);
+                    return LEGACY_TYPES.getOrDefault(t, t);
+                }
+            }
+            return type;
+        }
+
+        /** v2.1 and v2.2 (and anything older), where the generic types stood for later composites. */
+        private boolean isLegacyVersion() {
+            String[] parts = version.split("\\.");
+            try {
+                int major = Integer.parseInt(parts[0].trim());
+                int minor = parts.length > 1 ? Integer.parseInt(parts[1].replaceAll("\\D.*", "")) : 0;
+                return major < 2 || (major == 2 && minor < 3);
+            } catch (NumberFormatException e) {
+                return false;
+            }
         }
 
         // ------------------------------------------------------------------

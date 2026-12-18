@@ -221,16 +221,40 @@ public final class HL7SegmentDefs {
     public static FieldDef findFieldDef(String version, String segCode, int fieldNum) {
         FieldDef def = version != null ? getFieldDef(version, segCode, fieldNum) : null;
         if (def != null) return def;
+        List<String> versions = versionsNewestFirst();
+        for (String v : versions) {
+            def = getFieldDef(v, segCode, fieldNum);
+            if (def != null) return def;
+        }
+        return null;
+    }
+
+    /**
+     * Like {@link #findFieldDef}, but skips definitions without a data type: withdrawn fields
+     * have the type "-" in later versions (e.g. PID-4 in v2.7), so the newest version that still
+     * gives the field a real type is used. Senders keep filling such fields.
+     */
+    public static FieldDef findTypedFieldDef(String version, String segCode, int fieldNum) {
+        FieldDef def = version != null ? getFieldDef(version, segCode, fieldNum) : null;
+        if (hasType(def)) return def;
+        for (String v : versionsNewestFirst()) {
+            FieldDef candidate = getFieldDef(v, segCode, fieldNum);
+            if (hasType(candidate)) return candidate;
+        }
+        return def;
+    }
+
+    private static boolean hasType(FieldDef def) {
+        return def != null && def.dataType != null && !def.dataType.trim().isEmpty() && !"-".equals(def.dataType.trim());
+    }
+
+    private static List<String> versionsNewestFirst() {
         List<String> versions = new ArrayList<>();
         for (String v : versionData.keySet()) {
             if (!v.startsWith("_")) versions.add(v);
         }
-        versions.sort(HL7SegmentDefs::compareVersions);
-        for (int i = versions.size() - 1; i >= 0; i--) {
-            def = getFieldDef(versions.get(i), segCode, fieldNum);
-            if (def != null) return def;
-        }
-        return null;
+        versions.sort((a, b) -> compareVersions(b, a));
+        return versions;
     }
 
     private static int compareVersions(String a, String b) {

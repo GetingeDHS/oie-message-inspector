@@ -30,7 +30,7 @@ An [Open Integration Engine (OIE)](https://github.com/OpenIntegrationEngine/engi
 
 ### Profiles
 
-A profile has **data type rules** (e.g. every XPN field is a name) and **field rules** for single fields, components or subcomponents (`PID-7`, `PID-3.1`, `OBX-5.5`), optionally with a condition on another field of the segment (`OBX-5` only if `OBX-2` is `TX`, `FT` or `ST`). A field rule replaces the data type rule for its field; the action *Keep* exempts a field. Data type rules also cover fields that only later HL7 versions define, such as PID-40 in a v2.5 message.
+A profile has **data type rules** (e.g. every XPN field is a name) and **field rules** for single fields, components or subcomponents (`PID-7`, `PID-3.1`, `OBX-5.5`), optionally with a condition on another field of the segment (`OBX-5` only if `OBX-2` is `TX`, `FT` or `ST`). A field rule replaces the data type rule for its field; the action *Keep* exempts a field. Data type rules also cover fields that only later HL7 versions define, such as PID-40 in a v2.5 message, fields that later versions withdrew but senders still fill (PID-2, PID-4, PID-9, ORC-12 ...), and v2.1/v2.2 messages, whose fields use older type names (AD, PN, CN_PHYSICIAN, CM_PAT_ID ...) or generic types such as ST for what later versions type as XPN or CX.
 
 | Action | Effect |
 |---|---|
