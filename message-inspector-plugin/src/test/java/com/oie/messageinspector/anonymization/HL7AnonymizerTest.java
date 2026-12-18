@@ -250,6 +250,75 @@ class HL7AnonymizerTest {
     }
 
     @Test
+    void legacyVersion22TypesAreCovered() {
+        String msg = String.join("\r",
+                "MSH|^~\\&|HIS|HOSP|OIE|HOSP|20261216||ADT^A01|1|P|2.2",
+                seg("EVN", 1, "A01", 2, "20261216", 5, "JSMITH"),
+                seg("PID", 1, "1", 2, "778899", 3, "123456^^^HOSP^PI", 5, "Smith^Jane", 6, "Miller",
+                        7, "19650312", 8, "F", 11, "12 Oak Street^^Boston^MA^02115^USA^H", 13, "6175551234"),
+                seg("NK1", 1, "1", 2, "Smith^Robert", 4, "12 Oak Street^^Boston^^02115^USA", 5, "6175551234"),
+                seg("PV1", 1, "1", 2, "I", 7, "1234^Brown^Michael^^^Dr.", 19, "445566"),
+                seg("IN1", 1, "1", 3, "108310400", 5, "100 Insurance Plaza^^Hartford^CT^06103^USA", 16, "Smith^Jane"));
+        String out = run(msg).getMessage();
+
+        String address = field(out, "PID", 11);
+        assertFalse(address.contains("Oak Street"), address);
+        assertFalse(address.contains("Boston"), address);
+        assertTrue(address.endsWith("^MA^" + address.split("\\^")[4] + "^USA^H"), address);
+        assertFalse(field(out, "PID", 5).contains("Smith"));
+        assertFalse(field(out, "PID", 6).contains("Miller"), "PID-6 is ST in v2.2 and XPN later");
+        assertNotEquals("778899", field(out, "PID", 2));
+        assertTrue(field(out, "PID", 3).endsWith("^^^HOSP^PI"));
+        assertNotEquals("123456", field(out, "PID", 3).split("\\^")[0]);
+        assertEquals("19650101", field(out, "PID", 7));
+        assertNotEquals("6175551234", field(out, "PID", 13));
+        assertFalse(field(out, "NK1", 2).contains("Smith"));
+        assertFalse(field(out, "NK1", 4).contains("Oak Street"));
+        assertFalse(field(out, "PV1", 7).contains("Brown"));
+        assertNotEquals("445566", field(out, "PV1", 19));
+        assertNotEquals("JSMITH", field(out, "EVN", 5), "EVN-5 is ID in v2.2 and XCN later");
+        assertFalse(field(out, "IN1", 16).contains("Smith"));
+        assertEquals("108310400", field(out, "IN1", 3), "insurance company id is kept");
+        assertEquals(field(msg, "IN1", 5), field(out, "IN1", 5), "insurance company address is kept");
+    }
+
+    @Test
+    void legacyVersion21TypesAreCovered() {
+        String msg = String.join("\r",
+                "MSH|^~\\&|HIS|HOSP|OIE|HOSP|20261216||ADT^A01|1|P|2.1",
+                seg("PID", 1, "1", 3, "123456", 4, "A-99", 5, "Smith^Jane", 11, "12 Oak Street^^Boston^MA^02115"),
+                seg("PV1", 1, "1", 2, "I", 7, "1234^Brown^Michael", 19, "445566"));
+        String out = run(msg).getMessage();
+        assertNotEquals("123456", field(out, "PID", 3));
+        assertNotEquals("A-99", field(out, "PID", 4), "PID-4 is ST in v2.1 and CX later");
+        assertFalse(field(out, "PID", 5).contains("Smith"));
+        assertFalse(field(out, "PID", 11).contains("Oak Street"));
+        assertFalse(field(out, "PV1", 7).contains("Brown"));
+        assertNotEquals("445566", field(out, "PV1", 19), "PV1-19 is NM in v2.1 and CX later");
+    }
+
+    @Test
+    void withdrawnFieldsKeepTheirLastType() {
+        // PID-2, PID-4 and PID-9 are withdrawn in v2.7 (type "-") but still sent.
+        String msg = "MSH|^~\\&|A|B|C|D|20261216||ADT^A01|1|P|2.7\r"
+                + seg("PID", 1, "1", 2, "778899", 3, "123456^^^HOSP^PI", 4, "A99^^^HOSP", 5, "Smith^Jane", 9, "Miller^Ann");
+        String out = run(msg).getMessage();
+        assertNotEquals("778899", field(out, "PID", 2));
+        assertNotEquals("A99", field(out, "PID", 4).split("\\^")[0]);
+        assertFalse(field(out, "PID", 9).contains("Miller"));
+    }
+
+    @Test
+    void genericTypesStayGenericInCurrentVersions() {
+        AnonymizationProfile p = new AnonymizationProfile();
+        p.setName("CX only");
+        p.getTypeRules().add(new AnonymizationProfile.TypeRule("CX", Action.PSEUDONYM));
+        // PID-19 is ST in v2.5; only v2.1/v2.2 fields are mapped to their later types.
+        String msg = "MSH|^~\\&|A|B|C|D|20261216||ADT^A01|1|P|2.5\r" + seg("PID", 1, "1", 19, "123-45-6789");
+        assertEquals("123-45-6789", field(HL7Anonymizer.anonymize(msg, p).getMessage(), "PID", 19));
+    }
+
+    @Test
     void rejectsNonHL7() {
         assertThrows(IllegalArgumentException.class, () -> run("{\"resourceType\":\"Patient\"}"));
     }

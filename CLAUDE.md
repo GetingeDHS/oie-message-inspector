@@ -130,7 +130,7 @@ Segment defs cover v2.1–v2.9. Field descriptions only available v2.5–v2.9 (o
 ## Anonymization
 
 - `HL7Anonymizer` works on the raw text, never on a HAPI re-encoding, so the message structure stays byte-identical outside the replaced values
-- Field data types come from `HL7SegmentDefs.findFieldDef()`, which falls back to the newest version defining the field (PID-40 in a v2.5 message)
+- Field data types come from `HL7SegmentDefs.findTypedFieldDef()`: the message version's type, else the newest version that gives the field a real type (PID-40 in a v2.5 message; withdrawn fields such as PID-4 have type `-` in v2.7+). `HL7Anonymizer.effectiveType()` maps v2.1/v2.2 type names (AD, PN, CN_PHYSICIAN, CM_PAT_ID ...) to the current ones and, for v2.1/v2.2 only, generic types (ST, ID, IS, NM, CM) to the field's current type
 - A matching field rule (whole field) wins over component rules, which win over the data type rule; `KEEP` exempts a field
 - The anonymization endpoints send and receive JSON as `text/plain` and serialize with Jackson themselves, so OIE's XStream JSON writer does not wrap the documents
 - Custom profiles: one JSON array in the OIE configuration table (category = plugin name, key `anonymizationProfiles`). The default profile is never stored
