@@ -22,6 +22,29 @@ jobs:
           java-version: '17'
           cache: maven
 
+      - name: Check that the version files match the tag
+        run: |
+          tag_version="${GITHUB_REF_NAME#v}"
+          pom_version=$(sed -n 's:.*<revision>\(.*\)</revision>.*:\1:p' pom.xml)
+          webadmin_version=$(jq -r .version message-inspector-plugin/webadmin/plugin.json)
+          catalog_version=$(jq -r .version oie.json)
+          failed=0
+          for pair in "pom.xml:$pom_version" "webadmin/plugin.json:$webadmin_version" "oie.json:$catalog_version"; do
+            if [ "${pair#*:}" != "$tag_version" ]; then
+              echo "::error::${pair%%:*} says ${pair#*:}, but the tag is ${GITHUB_REF_NAME}"
+              failed=1
+            fi
+          done
+          # The catalog's engine range must match the versions plugin.xml declares
+          versions=$(sed -n 's:.*<oie.compatibleVersions>\(.*\)</oie.compatibleVersions>.*:\1:p' pom.xml | tr -d ' ')
+          first="${versions%%,*}"
+          last="${versions##*,}"
+          if [ "$(jq -r .minEngineVersion oie.json)" != "$first" ] || [ "$(jq -r .maxEngineVersion oie.json)" != "$last" ]; then
+            echo "::error::oie.json minEngineVersion/maxEngineVersion must be ${first}/${last} (oie.compatibleVersions in pom.xml)"
+            failed=1
+          fi
+          exit "$failed"
+
       - name: Build extension with version from tag
         run: mvn -B clean package -Drevision="${GITHUB_REF_NAME#v}"
 
@@ -45,3 +68,15 @@ jobs:
             --title "Message Inspector ${GITHUB_REF_NAME#v}" \
             --notes "$notes" \
             --generate-notes
+
+  catalog:
+    name: Catalog PR
+    needs: release
+    # The release above is created with GITHUB_TOKEN, which fires no `release` event,
+    # so the catalog pull request is filed from here.
+    permissions: {}
+    uses: ./.github/workflows/catalog-pr.yml
+    with:
+      tag: ${{ github.ref_name }}
+    secrets:
+      CATALOG_TOKEN: ${{ secrets.CATALOG_TOKEN }}

@@ -1,0 +1,19 @@
+{
+    "id": "oie-message-inspector",
+    "name": "Message Inspector",
+    "description": "Structured tree view with field-level descriptions, HL7 code table lookups and validation for HL7v2 messages, plus one-click anonymization with configurable profiles stored on the server. Paste a message or open it directly from the Message Browser. Access is controlled by its own RBAC permissions.",
+    "type": "plugin",
+    "ui": ["web"],
+    "version": "1.1.2",
+    "minEngineVersion": "4.6.0",
+    "maxEngineVersion": "4.7.0",
+    "filename": "oie-message-inspector-{version}.zip",
+    "restartRequired": true,
+    "homepage": "https://github.com/GetingeDHS/oie-message-inspector",
+    "documentation": "https://github.com/GetingeDHS/oie-message-inspector#readme",
+    "storeDocs": "README.md",
+    "license": "MPL-2.0",
+    "authors": ["Getinge IT Solutions GmbH"],
+    "keywords": ["hl7", "hl7v2", "message", "inspector", "viewer", "validation", "anonymization", "de-identification", "healthcare"],
+    "deprecated": false
+}
