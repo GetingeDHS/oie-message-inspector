@@ -1,0 +1,202 @@
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2026 Getinge IT Solutions GmbH
+#
+# Files the pull request for a published release to the OIE Community Catalog
+# (gibson9583/oie-community-catalog). Adapted from the catalog's own
+# publish-to-catalog.yml (MPL-2.0): the manifests are built the same way, from
+# oie.json at the release tag plus the sha256 of the release asset. That workflow
+# pushes its branch into the catalog itself, which needs write access there, so
+# this one pushes to our fork of the catalog and opens the pull request from it.
+#
+# Setup:
+#   - Repository variable CATALOG_FORK: the fork, e.g. <owner>/oie-community-catalog
+#   - Repository secret CATALOG_TOKEN: a PAT that can push to that fork.
+#     A classic PAT with the public_repo scope also opens the pull request.
+#     A fine-grained PAT (Contents read/write on the fork only) cannot open a pull
+#     request on someone else's repository: the job then pushes the branch and
+#     puts the link for opening the pull request in the job summary.
+# Without the variable or the secret the job skips with a notice.
+#
+# Called by release.yml after the release is created. Run it by hand
+# (workflow_dispatch) to file an existing release again.
+
+name: Catalog PR
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+    secrets:
+      CATALOG_TOKEN:
+        required: false
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to file, e.g. v1.1.2"
+        required: true
+
+permissions: {}   # only CATALOG_TOKEN is used
+
+jobs:
+  catalog:
+    name: File catalog pull request
+    runs-on: ubuntu-latest
+    concurrency: catalog-pr-${{ github.repository }}
+    env:
+      CATALOG_REPO: gibson9583/oie-community-catalog
+      FORK_REPO: ${{ vars.CATALOG_FORK }}
+      SRC_REPO: ${{ github.repository }}
+      TAG: ${{ inputs.tag }}
+      GH_TOKEN: ${{ secrets.CATALOG_TOKEN }}
+    steps:
+      - name: Check setup
+        id: setup
+        run: |
+          if [ -z "$GH_TOKEN" ] || [ -z "$FORK_REPO" ]; then
+            echo "::notice::CATALOG_TOKEN or CATALOG_FORK is not set, so no catalog pull request is filed for ${TAG}."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          elif ! gh repo view "$FORK_REPO" --json name > /dev/null; then
+            echo "::error::Fork ${FORK_REPO} not found or not readable with CATALOG_TOKEN."
+            exit 1
+          fi
+
+      - name: Read oie.json at the tag
+        if: steps.setup.outputs.skip != 'true'
+        run: |
+          if ! curl -fsSL --retry 3 "https://raw.githubusercontent.com/${SRC_REPO}/${TAG}/oie.json" -o /tmp/oie.json; then
+            echo "::error::Could not fetch oie.json at ${TAG}."
+            exit 1
+          fi
+          jq empty /tmp/oie.json || { echo "::error::oie.json at ${TAG} is not valid JSON."; exit 1; }
+          VERSION="${TAG#v}"
+          MANIFEST_VERSION="$(jq -r .version /tmp/oie.json)"
+          if [ "$VERSION" != "${MANIFEST_VERSION#v}" ]; then
+            echo "::error::Tag ${TAG} implies version ${VERSION}, but oie.json says ${MANIFEST_VERSION}."
+            exit 1
+          fi
+          ID="$(jq -r '.id // empty' /tmp/oie.json)"
+          [ -n "$ID" ] || { echo "::error::oie.json has no id."; exit 1; }
+          TYPE="$(jq -r .type /tmp/oie.json)"
+          case "$TYPE" in
+            plugin)                TYPE_DIR=plugins ;;
+            connector)             TYPE_DIR=connectors ;;
+            datatype)              TYPE_DIR=datatypes ;;
+            channel)               TYPE_DIR=channels ;;
+            code-template)         TYPE_DIR=code-templates ;;
+            code-template-library) TYPE_DIR=code-template-libraries ;;
+            *) echo "::error::oie.json type \"${TYPE}\" is not a catalog package type."; exit 1 ;;
+          esac
+          FILENAME="$(jq -r --arg id "$ID" '.filename // ($id + "-{version}.zip")' /tmp/oie.json)"
+          FILENAME="${FILENAME//\{version\}/${VERSION}}"
+          { echo "VERSION=$VERSION"; echo "ID=$ID"; echo "TYPE_DIR=$TYPE_DIR"; echo "FILENAME=$FILENAME"; } >> "$GITHUB_ENV"
+
+      - name: Download the release asset and compute sha256
+        if: steps.setup.outputs.skip != 'true'
+        run: |
+          ASSET_URL="https://github.com/${SRC_REPO}/releases/download/${TAG}/${FILENAME}"
+          if ! curl -fL --retry 8 --retry-delay 15 --retry-all-errors -o /tmp/asset "$ASSET_URL"; then
+            echo "::error::Could not download ${ASSET_URL}."
+            exit 1
+          fi
+          echo "SHA256=$(sha256sum /tmp/asset | cut -d' ' -f1)" >> "$GITHUB_ENV"
+
+      - name: Check out the catalog
+        if: steps.setup.outputs.skip != 'true'
+        uses: actions/checkout@v7
+        with:
+          repository: gibson9583/oie-community-catalog
+          fetch-depth: 0   # the fork may lack upstream commits; a shallow clone cannot push them
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        if: steps.setup.outputs.skip != 'true'
+        with:
+          node-version: '20'
+
+      - name: Refuse to overwrite a published version manifest
+        if: steps.setup.outputs.skip != 'true'
+        run: |
+          if [ -f "manifests/${TYPE_DIR}/${ID}/${VERSION}.json" ]; then
+            echo "::error::manifests/${TYPE_DIR}/${ID}/${VERSION}.json is already in the catalog. Version manifests are immutable."
+            exit 1
+          fi
+
+      - name: Write meta.json and the version manifest
+        if: steps.setup.outputs.skip != 'true'
+        run: |
+          node -e '
+            const fs = require("fs");
+            const o = JSON.parse(fs.readFileSync("/tmp/oie.json", "utf8"));
+            const { SRC_REPO, TAG, VERSION, SHA256, ID, TYPE_DIR, FILENAME } = process.env;
+            const dir = `manifests/${TYPE_DIR}/${ID}`;
+            fs.mkdirSync(dir, { recursive: true });
+
+            const meta = {
+              id: o.id, name: o.name, description: o.description, type: o.type,
+              publisher: (o.authors && o.authors[0]) || o.id,
+              repository: `https://github.com/${SRC_REPO}`,
+              homepage: o.homepage, documentation: o.documentation,
+              license: o.license, authors: o.authors || [], keywords: o.keywords || [],
+              deprecated: !!o.deprecated,
+            };
+            if (o.contentId) meta.contentId = o.contentId;
+            fs.writeFileSync(`${dir}/meta.json`, JSON.stringify(meta, null, 4) + "\n");
+
+            const v = {
+              version: VERSION,
+              ...(o.ui !== undefined ? { ui: o.ui } : {}),
+              minEngineVersion: o.minEngineVersion || "4.6.0",
+              maxEngineVersion: o.maxEngineVersion ?? null,
+              installerUrl: `https://github.com/${SRC_REPO}/releases/download/${TAG}/${FILENAME}`,
+              sha256: SHA256,
+              restartRequired: o.restartRequired !== false,
+              publishedAt: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
+              releaseNotesUrl: `https://github.com/${SRC_REPO}/releases/tag/${TAG}`,
+            };
+            if (o.storeDocs !== null) {
+              v.docsUrl = `https://raw.githubusercontent.com/${SRC_REPO}/${TAG}/${o.storeDocs || "docs/store.md"}`;
+            }
+            fs.writeFileSync(`${dir}/${VERSION}.json`, JSON.stringify(v, null, 4) + "\n");
+          '
+
+      - name: Validate (schema and digest download)
+        if: steps.setup.outputs.skip != 'true'
+        run: node scripts/build-index.mjs --lint --verify "manifests/${TYPE_DIR}/${ID}/${VERSION}.json"
+
+      - name: Push to the fork and open the catalog pull request
+        if: steps.setup.outputs.skip != 'true'
+        run: |
+          BRANCH="${ID}-${VERSION}"
+          OWNER="${FORK_REPO%%/*}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$BRANCH"
+          git add "manifests/${TYPE_DIR}/${ID}"
+          git commit -m "${ID} ${VERSION}"
+          git push -f "https://x-access-token:${GH_TOKEN}@github.com/${FORK_REPO}.git" "HEAD:refs/heads/${BRANCH}"
+
+          PR="$(gh pr list -R "$CATALOG_REPO" --head "$BRANCH" --state open \
+                  --json url,headRepositoryOwner \
+                  -q "map(select(.headRepositoryOwner.login == \"${OWNER}\")) | .[0].url // empty" || true)"
+          if [ -n "$PR" ]; then
+            echo "Pull request already open, branch updated: ${PR}" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          BODY="Automated manifest for [${ID} ${TAG}](https://github.com/${SRC_REPO}/releases/tag/${TAG}), filed from the fork ${FORK_REPO} by the publisher's catalog workflow (same manifest shape as publish-to-catalog.yml). Digest computed from the release asset and verified with \`build-index.mjs --lint --verify\`."
+          if PR="$(gh pr create -R "$CATALOG_REPO" --base main --head "${OWNER}:${BRANCH}" \
+                     --title "${ID} ${VERSION}" --body "$BODY")"; then
+            echo "Opened ${PR}" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            COMPARE="https://github.com/${CATALOG_REPO}/compare/main...${OWNER}:${BRANCH}?expand=1"
+            echo "::warning::Could not open the pull request with CATALOG_TOKEN (a fine-grained PAT cannot). Open it here: ${COMPARE}"
+            {
+              echo "Branch \`${BRANCH}\` is pushed to ${FORK_REPO}. Open the catalog pull request: ${COMPARE}"
+              echo
+              echo "Suggested description:"
+              echo
+              echo "> ${BODY}"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi

@@ -20,15 +20,17 @@ oie-message-inspector/
 ├── CONTRIBUTING.md                      # Contributor guide (DCO, license headers)
 ├── LICENSE                              # MPL-2.0 full text
 ├── SECURITY.md                          # Private vulnerability reporting
+├── oie.json                             # Community Catalog metadata (version, engine range, description)
 ├── .github/
 │   ├── CODEOWNERS                       # Auto-requested reviewers
 │   ├── dependabot.yml                   # Weekly updates: actions, Maven build plugins, npm (OIE-provided libs ignored)
 │   ├── release.yml                      # Release notes categories by PR label (enhancement, bug, dependencies, rest)
 │   └── workflows/
 │       ├── build.yml                    # Maven build on push/PR to main, uploads ZIP artifact
+│       ├── catalog-pr.yml               # Files the OIE Community Catalog PR for a release (called by release.yml)
 │       ├── codeql.yml                   # CodeQL for Java, JS and workflows (PR, main, weekly)
 │       ├── dco.yml                      # DCO sign-off check for PRs (skipped for Dependabot)
-│       └── release.yml                  # Tag vX.Y.Z → build with that version, GitHub release with ZIP
+│       └── release.yml                  # Tag vX.Y.Z → check versions, build, GitHub release with ZIP, catalog PR
 ├── message-inspector-plugin/
 │   ├── pom.xml                          # Plugin module
 │   ├── src/assembly/extension.xml       # ZIP packaging descriptor
@@ -79,6 +81,8 @@ oie-message-inspector/
    */
   ```
 - **DCO**: All commits require `Signed-off-by` (enforced by CI). See CONTRIBUTING.md.
+- **Version bump**: `<revision>` in the parent POM, `version` in `webadmin/plugin.json` and `version` in `oie.json`. The release workflow refuses a tag that does not match all three.
+- **Releases**: Push an annotated tag `vX.Y.Z` on main. `release.yml` builds and publishes the GitHub release, then `catalog-pr.yml` files the OIE Community Catalog PR (gibson9583/oie-community-catalog) from our fork: manifests from `oie.json` at the tag, sha256 from the release asset. Needs the repository variable `CATALOG_FORK` and the secret `CATALOG_TOKEN`; without them the job skips. Re-run it by hand (workflow_dispatch with the tag) to file a release again.
 - **PR labels**: `enhancement` for features, `bug` for fixes. They pick the release notes section (`.github/release.yml`); unlabeled PRs land under "Maintenance".
 - **Java**: 17, all OIE/Mirth dependencies as `provided` scope
 - **Frontend**: Single JSX file (`plugin.jsx`), bundled via esbuild to `plugin.js`. Uses `platform.React` from `@oie/web-shell` — no npm React dependency. Must rebuild after every JSX change.
@@ -86,7 +90,7 @@ oie-message-inspector/
 
 ## OIE-Specific Patterns
 
-- **Supported OIE versions**: `oie.compatibleVersions` in the parent POM feeds `<mirthVersion>` in `plugin.xml`. OIE strips the build number from its own version and compares major.minor.patch exactly against each comma-separated entry, so every patch release (e.g. 4.7.1) must be listed explicitly. Update README "Installation" when changing it.
+- **Supported OIE versions**: `oie.compatibleVersions` in the parent POM feeds `<mirthVersion>` in `plugin.xml`. OIE strips the build number from its own version and compares major.minor.patch exactly against each comma-separated entry, so every patch release (e.g. 4.7.1) must be listed explicitly. Update README "Installation" and `minEngineVersion`/`maxEngineVersion` in `oie.json` (first and last entry; the release workflow checks this) when changing it.
 
 - **XStream JSON wrapping**: OIE's MirthServlet wraps every POJO in its Java class name. Frontend has `unwrap()` to strip these wrappers. Use plain `ArrayList` in responses (not `Collections.unmodifiableList()` which XStream can't serialize).
 - **API headers**: All `fetch()` calls to `/api/` endpoints MUST include `'X-Requested-With': 'XMLHttpRequest'` header or the server returns HTTP 400.

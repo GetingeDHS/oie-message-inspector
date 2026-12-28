@@ -124,6 +124,29 @@ if you are making substantial changes to such a file.
 - Package namespace: `com.oie.messageinspector`
 - Follow the existing patterns in the codebase
 
+## Releases (maintainers)
+
+1. Raise the version in all three places: `<revision>` in `pom.xml`,
+   `version` in `message-inspector-plugin/webadmin/plugin.json` and
+   `version` in `oie.json`
+2. After the merge, tag main: `git tag -a vX.Y.Z -m "Message Inspector X.Y.Z"`
+   and `git push origin vX.Y.Z`
+
+The release workflow checks that the three versions match the tag, builds the
+extension, publishes the GitHub release with the ZIP and files the pull request
+to the [OIE Community Catalog](https://github.com/gibson9583/oie-community-catalog).
+`oie.json` holds what the catalog shows: name, description, keywords and the
+supported engine range.
+
+The catalog step pushes a branch to a fork of the catalog and needs two
+repository settings: the variable `CATALOG_FORK` (e.g.
+`<owner>/oie-community-catalog`) and the secret `CATALOG_TOKEN`. A classic
+personal access token with the `public_repo` scope also opens the pull request;
+a fine-grained token limited to the fork only pushes the branch, and the job
+summary links to the page for opening the pull request. Without these settings
+the step is skipped. To file an existing release again, run the "Catalog PR"
+workflow by hand with its tag.
+
 ## Questions?
 
 Open an issue — we are happy to help.
