@@ -12,7 +12,8 @@
     { "dataType": "XAD", "action": "ADDRESS" },
     { "dataType": "XTN", "action": "PHONE" },
     { "dataType": "CX", "action": "PSEUDONYM" },
-    { "dataType": "DLN", "action": "PSEUDONYM" }
+    { "dataType": "DLN", "action": "PSEUDONYM" },
+    { "dataType": "PLN", "action": "PSEUDONYM" }
   ],
   "fieldRules": [
     { "path": "PID-7", "action": "DATE" },
@@ -80,6 +81,31 @@
     { "path": "ACC-3", "action": "CLEAR" },
     { "path": "ACC-8", "action": "TEXT" },
     { "path": "ACC-9", "action": "CLEAR" },
+
+    { "path": "MFE-4.1", "action": "PSEUDONYM" },
+    { "path": "MFE-4.2", "action": "CLEAR" },
+    { "path": "MFE-4.4", "action": "PSEUDONYM" },
+    { "path": "MFE-4.5", "action": "CLEAR" },
+    { "path": "MFE-4.9", "action": "CLEAR" },
+
+    { "path": "STF-1", "action": "PSEUDONYM" },
+    { "path": "STF-2", "action": "PSEUDONYM" },
+    { "path": "STF-6", "action": "DATE" },
+    { "path": "STF-14", "action": "PSEUDONYM" },
+    { "path": "STF-15", "action": "CLEAR" },
+    { "path": "STF-18", "action": "CLEAR" },
+    { "path": "STF-19.3", "action": "CLEAR" },
+    { "path": "STF-27", "action": "CLEAR" },
+    { "path": "STF-28", "action": "CLEAR" },
+    { "path": "STF-31", "action": "DATE" },
+    { "path": "STF-40", "action": "CLEAR" },
+    { "path": "STF-41", "action": "CLEAR" },
+
+    { "path": "PRA-1.1", "action": "PSEUDONYM" },
+    { "path": "PRA-1.2", "action": "CLEAR" },
+    { "path": "PRA-1.4", "action": "PSEUDONYM" },
+    { "path": "PRA-1.5", "action": "CLEAR" },
+    { "path": "PRA-1.9", "action": "CLEAR" },
 
     { "path": "ORC-22", "action": "KEEP" },
     { "path": "ORC-23", "action": "KEEP" }

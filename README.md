@@ -37,7 +37,7 @@ A profile has **data type rules** (e.g. every XPN field is a name) and **field r
 | Placeholder name | Family, given and middle names become placeholder names; XCN/XON identifiers become pseudonyms |
 | Placeholder address | Street, city and postal code are replaced; other designation, county and census tract are cleared |
 | Placeholder phone / e-mail | Phone numbers become pseudonyms, e-mail addresses `anonymizedN@example.org` |
-| Pseudonym | Random value of the same format |
+| Pseudonym | Random value of the same format; in coded fields (CE, CWE) the texts next to the identifiers are cleared |
 | Year only | `19650312` becomes `19650101`; precision and time zone stay |
 | Replace text | The whole field becomes `ANONYMIZED` |
 | Clear | The value is removed |
@@ -46,9 +46,10 @@ A profile has **data type rules** (e.g. every XPN field is a name) and **field r
 
 The built-in **Default** profile covers:
 
-- **Data types**: every XPN, XCN, PPN, NDL and CNN (names of patients, relatives, insured persons, guarantors and staff), XAD (addresses), XTN (phone, e-mail), CX and DLN (patient, case, visit and other identifiers), in all segments
+- **Data types**: every XPN, XCN, PPN, NDL and CNN (names of patients, relatives, insured persons, guarantors and staff), XAD (addresses), XTN (phone, e-mail), CX, DLN and PLN (patient, case, visit, license and other identifiers), in all segments
 - **PID**: date of birth and death (year only), race, county, religion, ethnic group, birth place (cleared), SSN (pseudonym), PID-40 telecommunication
 - **NK1, GT1, IN1, IN2, IN3**: dates of birth, social security and insurance numbers, employers, birth places, sensitive demographics, contact persons
+- **STF, PRA** (staff master files): dates of birth and death (year only), staff IDs including the backup person and the record key in MFE-4 (pseudonym), e-mail address, job title, race, ethnic group, religion and signature (cleared)
 - **NTE-3**, **OBR-13**, **ACC-8**: free text replaced; **OBX-5** replaced for text results (TX, FT, ST) and emptied for embedded documents (ED); accident location and "brought in by" cleared
 - **Kept**: insurance company (IN1-3, IN1-5, IN1-7, IN2-25) and ordering facility (ORC-22, ORC-23)
 
