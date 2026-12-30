@@ -53,8 +53,10 @@ public interface InspectorServletInterface extends BaseServletInterface {
             abortable = false)
     InspectorParseResult parseMessage(String hl7Message) throws ClientException;
 
+    /** Returns the JSON document {text, sourceVersion} as text/plain, like the anonymization endpoints. */
     @GET
     @Path("/field-description")
+    @Produces(MediaType.TEXT_PLAIN)
     @MirthOperation(
             name = "getFieldDescription",
             display = "Get Field Description",

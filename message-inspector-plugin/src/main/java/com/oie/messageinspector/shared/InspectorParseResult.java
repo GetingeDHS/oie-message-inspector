@@ -45,6 +45,7 @@ public class InspectorParseResult {
         private String tableId;
         private String tableName;
         private String tableSince;
+        private Boolean tableCaseInsensitive;
         private Boolean repeatable;
         private List<TableEntry> tableValues;
         private List<TreeNode> children;
@@ -81,6 +82,9 @@ public class InspectorParseResult {
 
         public String getTableSince() { return tableSince; }
         public void setTableSince(String tableSince) { this.tableSince = tableSince; }
+
+        public Boolean getTableCaseInsensitive() { return tableCaseInsensitive; }
+        public void setTableCaseInsensitive(Boolean tableCaseInsensitive) { this.tableCaseInsensitive = tableCaseInsensitive; }
 
         public List<TableEntry> getTableValues() { return tableValues; }
         public void setTableValues(List<TableEntry> tableValues) { this.tableValues = tableValues; }

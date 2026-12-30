@@ -6,6 +6,7 @@ package com.oie.messageinspector.shared;
 
 import java.io.File;
 import java.io.InputStream;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Iterator;
@@ -257,6 +258,24 @@ public final class HL7SegmentDefs {
         return versions;
     }
 
+    /** All versions with segment definitions, see {@link #nearestFirst(Collection, String)}. */
+    static List<String> versionsNearestFirst(String version) {
+        return nearestFirst(versionsNewestFirst(), version);
+    }
+
+    /** The versions before the given one, newest first, then the later ones, oldest first. */
+    private static List<String> nearestFirst(Collection<String> versions, String version) {
+        List<String> earlier = new ArrayList<>();
+        List<String> later = new ArrayList<>();
+        for (String v : versions) {
+            (compareVersions(v, version) <= 0 ? earlier : later).add(v);
+        }
+        earlier.sort((a, b) -> compareVersions(b, a));
+        later.sort(HL7SegmentDefs::compareVersions);
+        earlier.addAll(later);
+        return earlier;
+    }
+
     private static int compareVersions(String a, String b) {
         String[] pa = a.split("\\.");
         String[] pb = b.split("\\.");
@@ -296,8 +315,26 @@ public final class HL7SegmentDefs {
         String baseVersion = version.contains(".") ? version.substring(0, version.lastIndexOf('.')) : version;
         defs = vmap.get(baseVersion);
         if (defs != null) return defs;
-        if (!vmap.isEmpty()) return vmap.values().iterator().next();
-        return null;
+        List<String> nearest = nearestFirst(vmap.keySet(), version);
+        return nearest.isEmpty() ? null : vmap.get(nearest.get(0));
+    }
+
+    /**
+     * Table of the first component of a composite data type, 0 without one. The reference data has
+     * component tables from v2.5 on; older versions get the table of the same component there.
+     */
+    public static int getFirstComponentTable(String version, String dataType) {
+        List<ComponentDef> components = dataType != null ? getComponentDefs(version, dataType) : null;
+        if (components == null || components.isEmpty()) return 0;
+        ComponentDef first = components.get(0);
+        String tableId = first.tableId;
+        if (tableId == null && compareVersions(version, "2.5") < 0) {
+            List<ComponentDef> current = getComponentDefs("2.5", dataType);
+            if (current != null && !current.isEmpty() && current.get(0).name.equalsIgnoreCase(first.name)) {
+                tableId = current.get(0).tableId;
+            }
+        }
+        return tableId != null && tableId.matches("\\d+") ? Integer.parseInt(tableId) : 0;
     }
 
     private static Map<String, SegmentDef> resolveVersion(String version) {

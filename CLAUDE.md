@@ -10,7 +10,7 @@ mvn clean package
 
 The ZIP lands in `message-inspector-plugin/target/` — extract into OIE `extensions/` directory and restart server.
 
-Unit tests (JUnit 5) cover the anonymizer: `src/test/java/.../anonymization/HL7AnonymizerTest.java`. Everything else is tested manually by installing the extension and parsing HL7 messages in the Web Client.
+Unit tests (JUnit 5) cover the anonymizer (`src/test/java/.../anonymization/HL7AnonymizerTest.java`), the field descriptions (`.../shared/HL7FieldDescriptionsTest.java`), the segment definitions and tables (`.../shared/HL7ReferenceDataTest.java`) and the parse engine (`.../server/InspectorParseEngineTest.java`). Everything else is tested manually by installing the extension and parsing HL7 messages in the Web Client.
 
 ## Project Structure
 
@@ -36,7 +36,7 @@ oie-message-inspector/
 │   ├── src/assembly/extension.xml       # ZIP packaging descriptor
 │   ├── src/main/resources/
 │   │   ├── plugin.xml                   # OIE plugin descriptor
-│   │   ├── hl7-tables.json             # Coded value tables (from HL7 THO, CC0)
+│   │   ├── hl7-tables.json             # Coded value tables (from HL7 THO, CC0; some from HL7 DB, CC BY 4.0)
 │   │   ├── hl7-segment-definitions.json # Field/component defs (from HL7 DB, CC BY 4.0)
 │   │   ├── hl7-field-descriptions.json  # Detailed field texts (from HL7 DB, CC BY 4.0)
 │   │   └── anonymization-default-profile.json # Built-in, read-only anonymization profile
@@ -105,11 +105,13 @@ Three JSON files provide HL7 standard metadata:
 
 | File | Size | Source | License | Loading |
 |------|------|--------|---------|---------|
-| `hl7-tables.json` | ~1 MB | HL7 THO v6.3.0 | CC0-1.0 | Eager (server start) |
+| `hl7-tables.json` | ~1 MB | HL7 THO v6.3.0, some tables/names/codes from the HL7 v2.x Access DB | CC0-1.0, CC BY 4.0 | Eager (server start) |
 | `hl7-segment-definitions.json` | ~2.7 MB | HL7 v2.x Access DB | CC BY 4.0 | Eager (server start) |
-| `hl7-field-descriptions.json` | ~5.9 MB | HL7 v2.x Access DB | CC BY 4.0 | Lazy (first request) |
+| `hl7-field-descriptions.json` | ~5.5 MB | HL7 v2.x Access DB | CC BY 4.0 | Lazy (first request) |
 
-Segment defs cover v2.1–v2.9. Field descriptions only available v2.5–v2.9 (older versions lack chapter paragraphs in the DB).
+Segment defs cover v2.1–v2.9. Field descriptions only available v2.5–v2.9 (older versions lack chapter paragraphs in the DB). `_fallback` in `hl7-field-descriptions.json` maps fields without their own text to the nearest version that describes the same field (same name or HL7 item number); the UI shows "(from vX)". The DB's section numbers are wrong for v2.7/v2.7.1 and some segments of other versions, so match texts by field heading ("PV1-2"), never by section number. Never by data element either: PID-7 and STF-6 share one, but each has its own text.
+
+The Access DB is wrong in places, so don't regenerate the JSON files from it unchecked. The segment definitions were compared with the attribute tables of the published standard, and those win. The DB value stays only where the printed cell is blank, less specific or an obvious typo. Where chapter and appendix of the standard disagree, the chapter counts. `hl7-tables.json` uses the standard's table names, not THO's internal ones ("Religion", not "Religion2"). Tables from the DB are listed in `_meta.fromHl7Database`; `caseInsensitive: true` marks tables whose codes are compared without case. `pattern` is a regular expression for further valid codes (0485: `TM30`, 0076: local `Z..` messages). Externally maintained or example-only tables (e.g. 0112, 0227, 0292) are left out on purpose, so their values are not checked.
 
 ## RBAC
 
@@ -129,7 +131,7 @@ Segment defs cover v2.1–v2.9. Field descriptions only available v2.5–v2.9 (o
 4. Returns `InspectorParseResult` JSON with tree of segments → fields → components/repetitions
 5. Frontend renders tree (with search/filter), detail panel, table values, validation issues
 6. Clicking a tree node highlights the corresponding text range in the raw message textarea
-7. On field click, frontend fetches detailed description via `GET /api/extensions/message-inspector/field-description`
+7. On field click, frontend fetches detailed description via `GET /api/extensions/message-inspector/field-description` (JSON `{text, sourceVersion}` as `text/plain`; `sourceVersion` is set if the text is borrowed from another version)
 8. Message Browser integration: `platform.registerMessageAction()` adds "Inspect Message" action to any message
 9. Anonymize: `POST /anonymize` with `{message, profileId}` (or an inline `profile` for unsaved editor changes) returns the changed message, which replaces the textarea content and is parsed again; the original is kept in the frontend for "Restore original"
 
@@ -148,3 +150,9 @@ For field names, optionality, data types, and table bindings:
 1. `HL7SegmentDefs` (reference data from HL7 Access DB) — primary
 2. HAPI structural metadata (`isRequired`, `getField`, structure classes) — fallback
 3. `HL7v2Vocabulary` (OIE's built-in vocabulary via reflection) — last resort for descriptions
+
+HAPI names and tables are used only for fields the reference data does not define; otherwise HAPI would guess a table for fields that have none. MSH, BHS and FHS count the field separator as field 1 (`HEADER_SEGMENTS`). `plugin.jsx` repeats this rule for the click mapping between tree and raw text (`isHeaderSegment()`), so change both together.
+
+Codes are checked in the first component: against the table of the field (CE, CWE ...) or, for other composites, the table of that component (MSH-11 is a PT, table 0103 belongs to PT.1). `TYPES_WITHOUT_LEADING_CODE` lists the types whose field table belongs to a later component (PID-5: 0200 is XPN.7).
+
+MSH-9 is also checked beyond its first component (`checkMessageType()`): the event against table 0003 and against the message type (`events` in table 0076, valid over all versions), the structure against table 0354. Not restricted: `ACK`, `Z..` types and events, and events that a query profile defines itself (`QBP^Q42`). Whether the structure fits the event is not checked, since the standard contradicts itself there (ADT^A04 with ADT_A01 and ADT_A04).

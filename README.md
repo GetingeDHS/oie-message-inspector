@@ -7,7 +7,7 @@ An [Open Integration Engine (OIE)](https://github.com/OpenIntegrationEngine/engi
 - **Tree View** — Parsed HL7v2 messages displayed as a collapsible segment/field/component tree
 - **Search & Filter** — Incremental tree search with auto-expand to matching nodes
 - **Field Descriptions** — Names and descriptions from the HL7 standard for all fields and components
-- **Detailed Field Descriptions** — Full HL7 standard text loaded on demand (v2.5+)
+- **Detailed Field Descriptions** — Full HL7 standard text loaded on demand (v2.5+; older versions show the text of the nearest version that describes the same field, marked with its version)
 - **Optionality** — Full HL7 optionality codes (R, RE, O, C, CE, B, W, X) with color-coded display
 - **Repetitions** — Proper handling of repeating fields (~), shown as numbered child nodes
 - **Validation** — Required-field and structural validation with color-coded results
@@ -92,12 +92,17 @@ The file `hl7-tables.json` contains coded value tables extracted from the
 - **License:** [CC0-1.0](https://creativecommons.org/publicdomain/zero/1.0/) (Creative Commons Public Domain)
 - No attribution required, but credit is given here voluntarily.
 
+Some tables, table names and codes in this file come from the HL7 Version 2.x Access
+Database instead (see below, CC BY 4.0). The added tables are listed in the file under
+`_meta.fromHl7Database`.
+
 #### HL7 Version 2.x Access Database
 
 The files `hl7-segment-definitions.json` and `hl7-field-descriptions.json` contain
 segment/field/component definitions and detailed field description texts generated
 from the [HL7 Version 2.x (All Versions) Access Database](https://www.hl7.org/implement/standards/product_brief.cfm?product_id=185)
-by HL7 International.
+by HL7 International. The segment definitions were compared with the published HL7 v2.x
+standard documents and corrected where the database differs from them.
 
 - **Content License:** [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) (Creative Commons Attribution 4.0 International)
 - **Software License:** [Apache License, Version 2.0](https://www.apache.org/licenses/LICENSE-2.0)
