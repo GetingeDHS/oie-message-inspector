@@ -856,6 +856,7 @@ function TableValues({ node, messageVersion }) {
 
     var currentValue = node.value != null ? String(node.value) : '';
     var simpleValue = currentValue.indexOf('^') > -1 ? currentValue.split('^')[0] : currentValue;
+    var ignoreCase = node.tableCaseInsensitive === true || node.tableCaseInsensitive === 'true';
     var tableSince = node.tableSince;
     var tableNotYetIntroduced = tableSince && messageVersion && compareVersions(messageVersion, tableSince) < 0;
 
@@ -901,7 +902,8 @@ function TableValues({ node, messageVersion }) {
                     </thead>
                     <tbody>
                         {tableValues.map(function (entry, i) {
-                            var isMatch = entry.code === simpleValue;
+                            var isMatch = entry.code === simpleValue ||
+                                (ignoreCase && String(entry.code).toLowerCase() === simpleValue.toLowerCase());
                             var isNew = entry.status === 'N';
                             var isDeprecated = entry.deprecated && messageVersion && compareVersions(messageVersion, entry.deprecated) >= 0;
                             return (
@@ -969,7 +971,10 @@ function FieldDetail({ node, messageVersion }) {
     var reqIdRef = useRef(0);
 
     useEffect(function () {
+        // Counted first, so a response for the previous node is dropped even if this one needs no request
+        var currentReq = ++reqIdRef.current;
         setFieldDesc(null);
+        setDescLoading(false);
         if (!node || !messageVersion) return;
 
         var pathParts = node.path.replace(/\[.*\]/, '').split('.');
@@ -979,7 +984,6 @@ function FieldDetail({ node, messageVersion }) {
         if (!seg || isNaN(fieldNum)) return;
 
         setDescLoading(true);
-        var currentReq = ++reqIdRef.current;
         var url = API_FIELD_DESC + '?version=' + encodeURIComponent(messageVersion) +
             '&segment=' + encodeURIComponent(seg) + '&field=' + fieldNum;
 
@@ -1094,6 +1098,11 @@ function FieldDetail({ node, messageVersion }) {
 // Textarea click → tree navigation
 // ---------------------------------------------------------------------------
 
+// In the header segments field 1 is the field separator itself, field 2 the encoding characters
+function isHeaderSegment(segName) {
+    return segName === 'MSH' || segName === 'BHS' || segName === 'FHS';
+}
+
 function resolvePathAtPosition(hl7Message, caretPos) {
     if (!hl7Message || caretPos < 0 || caretPos > hl7Message.length) return null;
     var segments = hl7Message.split(/\r\n|\r|\n/);
@@ -1123,9 +1132,11 @@ function resolveFieldPath(segment, pos) {
     for (var i = 0; i < fields.length; i++) {
         var fieldEnd = fieldOffset + fields[i].length;
         if (pos >= fieldOffset && pos <= fieldEnd) {
-            var fieldNum = segName === 'MSH' ? i + 1 : i;
+            var isHeader = isHeaderSegment(segName);
+            var fieldNum = isHeader && i > 0 ? i + 1 : i;
             if (fieldNum === 0) return segName;
             var fieldPath = segName + '.' + fieldNum;
+            if (isHeader && fieldNum === 2) return fieldPath;
             var posInField = pos - fieldOffset;
             var comps = fields[i].split('^');
             if (comps.length <= 1) return fieldPath;
@@ -1164,13 +1175,13 @@ function resolveTextRange(message, path, segmentOccurrence) {
                 if (parts.length === 1) return { start: offset, end: lineEnd };
 
                 var fieldNum = parseInt(parts[1], 10);
-                if (segName === 'MSH' && fieldNum === 1) return { start: offset + 3, end: offset + 4 };
+                if (isHeaderSegment(segName) && fieldNum === 1) return { start: offset + 3, end: offset + 4 };
 
                 var fields = line.split('|');
                 var fOff = offset;
                 for (var f = 0; f < fields.length; f++) {
                     var fEnd = fOff + fields[f].length;
-                    var actualNum = segName === 'MSH' ? f + 1 : f;
+                    var actualNum = isHeaderSegment(segName) ? f + 1 : f;
                     if (actualNum === fieldNum) {
                         if (parts.length === 2) return { start: fOff, end: fEnd };
                         var compNum = parseInt(parts[2], 10);

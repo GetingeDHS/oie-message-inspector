@@ -92,12 +92,17 @@ The file `hl7-tables.json` contains coded value tables extracted from the
 - **License:** [CC0-1.0](https://creativecommons.org/publicdomain/zero/1.0/) (Creative Commons Public Domain)
 - No attribution required, but credit is given here voluntarily.
 
+Some tables, table names and codes in this file come from the HL7 Version 2.x Access
+Database instead (see below, CC BY 4.0). The added tables are listed in the file under
+`_meta.fromHl7Database`.
+
 #### HL7 Version 2.x Access Database
 
 The files `hl7-segment-definitions.json` and `hl7-field-descriptions.json` contain
 segment/field/component definitions and detailed field description texts generated
 from the [HL7 Version 2.x (All Versions) Access Database](https://www.hl7.org/implement/standards/product_brief.cfm?product_id=185)
-by HL7 International.
+by HL7 International. The segment definitions were compared with the published HL7 v2.x
+standard documents and corrected where the database differs from them.
 
 - **Content License:** [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) (Creative Commons Attribution 4.0 International)
 - **Software License:** [Apache License, Version 2.0](https://www.apache.org/licenses/LICENSE-2.0)

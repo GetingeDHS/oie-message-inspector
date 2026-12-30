@@ -45,10 +45,28 @@ public final class HL7FieldDescriptions {
     /**
      * Finds the description of a field. The reference data has no texts before v2.5 and a few gaps
      * later on; those fields get the text of the nearest version that describes the same field.
+     * Senders also fill fields that their version does not define (e.g. PV1-53 in a v2.5 message);
+     * those get the text of the nearest version that defines the field.
      */
     public static Description find(String version, String segCode, int fieldNum) {
-        if (version == null || segCode == null) return null;
+        if (version == null || version.isBlank() || segCode == null) return null;
         ensureLoaded();
+        if (HL7SegmentDefs.getFieldDef(version, segCode, fieldNum) != null) {
+            return findDefined(version, segCode, fieldNum);
+        }
+        for (String v : HL7SegmentDefs.versionsNearestFirst(version)) {
+            if (HL7SegmentDefs.getFieldDef(v, segCode, fieldNum) == null) continue;
+            Description d = findDefined(v, segCode, fieldNum);
+            if (d != null) return d.sourceVersion != null ? d : new Description(d.text, v);
+        }
+        return null;
+    }
+
+    /**
+     * Description of a field that the version defines. Null without a text of its own or a fallback
+     * entry: other versions then use the number for a different field.
+     */
+    private static Description findDefined(String version, String segCode, int fieldNum) {
         String fieldKey = String.valueOf(fieldNum);
         String common = textOf(starData, segCode, fieldKey);
 
@@ -65,11 +83,6 @@ public final class HL7FieldDescriptions {
                 String text = common != null ? common : textOf(versionData.get(source), segCode, fieldKey);
                 if (text != null) return new Description(text, source);
             }
-        }
-
-        // Without a fallback entry, a field that the version defines is a different one than the described field.
-        if (common != null && HL7SegmentDefs.getFieldDef(version, segCode, fieldNum) == null) {
-            return new Description(common, null);
         }
         return null;
     }

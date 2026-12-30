@@ -73,9 +73,30 @@ class HL7FieldDescriptionsTest {
             "2.8.2 | RXA | 5  | This field contains the identifier of the medical substance",
             "2.8.1 | ORC | 7  | Attention: The ORC-7 field was retained",
             "2.9   | CTR | 1  | The Contract Identifier is a unique code",
-            "2.9   | PV1 | 7  | This field contains the attending physician information"
+            "2.9   | PV1 | 7  | This field contains the attending physician information",
+            "2.9   | PDC | 11 | This field contains the designation or description of the marketing basis",
+            "2.9   | PDC | 12 | This field contains the shelf life of the product as labeled",
+            "2.9   | PDC | 13 | This field contains the shelf life of the product expected",
+            "2.9   | PDC | 14 | This field contains the date the product was first marketed",
+            "2.9   | PDC | 15 | This field contains the date the product was last marketed",
+            "2.5   | QRF | 10 | This field contains a numeric value used to establish"
     })
     void describesFieldsOfMisnumberedSegments(String version, String segment, int field, String expected) {
+        assertStartsWith(version, segment, field, expected);
+    }
+
+    /** Segments share data elements (PID-7 and STF-6), but the standard describes each field on its own. */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "2.6   | PID | 3  | This field contains the list of identifiers",
+            "2.6   | PID | 7  | This field contains the patient's date and time of birth",
+            "2.8   | PID | 17 | This field contains the patient's religion",
+            "2.5   | OBR | 16 | This field identifies the provider who ordered the test",
+            "2.8.1 | OBR | 4  | This field contains the identifier code for the requested observation",
+            "2.9   | IAM | 21 | This field identifies the user that inactivated the record entry",
+            "2.8   | UB2 | 9  | The value in this field may repeat up to two times"
+    })
+    void usesTheTextOfTheSegmentItself(String version, String segment, int field, String expected) {
         assertStartsWith(version, segment, field, expected);
     }
 
@@ -85,9 +106,23 @@ class HL7FieldDescriptionsTest {
             "2.4   | OBX | 5  | 2.5 | This field contains the value observed",
             "2.1   | PID | 1  | 2.5 | This field contains the number that identifies this transaction",
             "2.5   | QRD | 10 | 2.6 | This field contains the possible contents",
-            "2.7   | ILT | 10 | 2.6 | This field specifies the unit"
+            "2.5.1 | BLG | 1  | 2.6 | This field specifies when to charge",
+            "2.9   | ROL | 5  | 2.8.2 | This field contains the date/time when the role began"
     })
     void borrowsMissingTextsFromTheNearestVersion(String version, String segment, int field, String source, String expected) {
+        assertStartsWith(version, segment, field, expected);
+        assertEquals(source, HL7FieldDescriptions.find(version, segment, field).sourceVersion);
+    }
+
+    /** Fields the message version does not define, because they came later or were withdrawn. */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "2.5 | PV1 | 53 | 2.7 | This field contains",
+            "2.5 | PID | 40 | 2.7 | This field contains",
+            "2.9 | QRD | 2  | 2.6 | This field refers to HL7 Table 0106"
+    })
+    void describesFieldsOfOtherVersions(String version, String segment, int field, String source, String expected) {
+        assertNull(HL7SegmentDefs.getFieldDef(version, segment, field));
         assertStartsWith(version, segment, field, expected);
         assertEquals(source, HL7FieldDescriptions.find(version, segment, field).sourceVersion);
     }
@@ -100,9 +135,9 @@ class HL7FieldDescriptionsTest {
         assertNull(description.sourceVersion);
     }
 
-    /** The number was reused: v2.5.1 reserved OBX-21, v2.1 had the ethnic group in PID-10, v2.2 the priorities in OM4-14. */
+    /** The number was reused: v2.5.1 reserved OBX-21, v2.1 had the ethnic group in PID-10, v2.2 the priorities in OM4-14. The standard has no text for RFI-1. */
     @ParameterizedTest
-    @CsvSource({"2.5.1,OBX,21", "2.1,PID,10", "2.2,OM4,14"})
+    @CsvSource({"2.5.1,OBX,21", "2.1,PID,10", "2.2,OM4,14", "2.8,RFI,1"})
     void doesNotBorrowFromADifferentField(String version, String segment, int field) {
         assertNull(HL7FieldDescriptions.find(version, segment, field));
     }
@@ -125,6 +160,30 @@ class HL7FieldDescriptionsTest {
         assertTrue(setId.contains("\nNote: "), setId);
         String testId = textOf("2.8", "OM1", 2);
         assertTrue(testId.contains("<ID code>^<service text name/description>"), testId);
+    }
+
+    /** The HL7 database appends paragraphs of a later chapter part to some pharmacy fields. */
+    @ParameterizedTest
+    @ValueSource(strings = {"2.7", "2.7.1", "2.8", "2.8.1", "2.8.2", "2.9"})
+    void hasNoStrayParagraphs(String version) {
+        assertEquals("This field identifies the amount of this component to be added to the specified amount of the base.",
+                textOf(version, "RXC", 3));
+    }
+
+    @Test
+    void hasNoBrokenCharacters() {
+        List<String> broken = new ArrayList<>();
+        for (String version : new String[] {"2.5", "2.5.1", "2.6", "2.7", "2.7.1", "2.8", "2.8.1", "2.8.2", "2.9"}) {
+            for (String segment : SEGMENTS) {
+                for (int field = 1; field < MAX_FIELDS; field++) {
+                    String text = textOf(version, segment, field);
+                    if (text != null && text.matches("(?s).*([\\x{80}-\\x{9f}\\x{fffd}]|[a-z]_s\\b).*")) {
+                        broken.add(version + " " + segment + "-" + field);
+                    }
+                }
+            }
+        }
+        assertEquals(List.of(), broken);
     }
 
     @Test

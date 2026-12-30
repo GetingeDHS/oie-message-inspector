@@ -7,9 +7,9 @@ package com.oie.messageinspector.server;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -49,18 +49,34 @@ public final class InspectorParseEngine {
 
     private InspectorParseEngine() { /* utility class */ }
 
-    private static final Map<String, String[]> COMPONENT_TYPES;
-    static {
-        COMPONENT_TYPES = new HashMap<>();
-        COMPONENT_TYPES.put("XPN", new String[]{"FN", null, null, null, null, null, null, null, null, null, null, null, null, null});
-        COMPONENT_TYPES.put("XCN", new String[]{null, "FN", null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, "FN"});
-        COMPONENT_TYPES.put("CX",  new String[]{null, null, null, "HD", null, "HD"});
-        COMPONENT_TYPES.put("EI",  new String[]{null, null, null, null});
-        COMPONENT_TYPES.put("PL",  new String[]{null, null, null, "HD", null, null, null, null, null, null, null});
-        COMPONENT_TYPES.put("XAD", new String[]{null, null, null, null, null, null, null, null, null, null, null, null, null, null});
-        COMPONENT_TYPES.put("XON", new String[]{null, null, null, null, null, "HD", null, null, null, null});
-        COMPONENT_TYPES.put("CQ",  new String[]{null, "CWE"});
-    }
+    /** Segments that start with the field separator and the encoding characters. */
+    private static final Set<String> HEADER_SEGMENTS = Set.of("MSH", "BHS", "FHS");
+
+    /** The HL7 null value: the sender asks to delete the stored value. */
+    private static final String NULL_VALUE = "\"\"";
+
+    /** Data types whose first component is a name, number or ID; a table of the field belongs to another component. */
+    private static final Set<String> TYPES_WITHOUT_LEADING_CODE = Set.of(
+            "XPN", "XON", "CX", "CK", "PLN", "CM_PLN", "SPD", "CM_SPD", "RCD", "CQ");
+
+    /** Message types of conformance-based queries, whose events may be defined by the query profile (QBP^Q42). */
+    private static final Set<String> TYPES_WITH_OWN_EVENTS = Set.of(
+            "QBP", "QSB", "QSX", "QVR", "QCN", "RSP", "RTB", "RDY");
+
+    /** Data types of components that have subcomponents, by data type and component number. */
+    private static final Map<String, Map<Integer, String>> COMPONENT_TYPES = Map.ofEntries(
+            Map.entry("XPN", Map.of(1, "FN")),
+            Map.entry("XCN", Map.of(2, "FN", 9, "HD", 14, "HD", 22, "CWE", 23, "CWE")),
+            Map.entry("PPN", Map.of(2, "FN", 9, "HD", 14, "HD", 23, "CWE", 24, "CWE")),
+            Map.entry("CX", Map.of(4, "HD", 6, "HD", 9, "CWE", 10, "CWE")),
+            Map.entry("XAD", Map.of(1, "SAD")),
+            Map.entry("XON", Map.of(6, "HD", 8, "HD")),
+            Map.entry("PL", Map.of(4, "HD", 10, "EI", 11, "HD")),
+            Map.entry("EIP", Map.of(1, "EI", 2, "EI")),
+            Map.entry("CQ", Map.of(2, "CWE")),
+            Map.entry("CP", Map.of(1, "MO")),
+            Map.entry("ED", Map.of(1, "HD")),
+            Map.entry("RP", Map.of(2, "HD")));
 
     // ------------------------------------------------------------------
     //  Public entry point
@@ -154,25 +170,24 @@ public final class InspectorParseEngine {
     // ------------------------------------------------------------------
 
     private static String extractMessageType(String message) {
-        String[] segments = message.split("\r");
-        if (segments.length > 0 && segments[0].startsWith("MSH")) {
-            String[] fields = segments[0].split("\\|");
-            if (fields.length > 9) {
-                return fields[8];
-            }
-        }
-        return "Unknown";
+        String[] fields = firstMessageHeader(message);
+        return fields.length > 9 ? fields[8] : "Unknown";
     }
 
     private static String extractVersion(String message) {
-        String[] segments = message.split("\r");
-        if (segments.length > 0 && segments[0].startsWith("MSH")) {
-            String[] fields = segments[0].split("\\|");
-            if (fields.length > 11 && !fields[11].isEmpty()) {
-                return fields[11];
-            }
+        String[] fields = firstMessageHeader(message);
+        if (fields.length <= 11) return null;
+        // MSH-12 is a VID from v2.3.1 on (e.g. "2.5^DEU"); the version is its first component
+        String version = fields[11].split("[\\^~&]", 2)[0].trim();
+        return version.isEmpty() ? null : version;
+    }
+
+    /** Fields of the first MSH segment, which follows FHS and BHS in a batch. */
+    private static String[] firstMessageHeader(String message) {
+        for (String segment : message.split("\r")) {
+            if (segment.startsWith("MSH|")) return segment.split("\\|");
         }
-        return null;
+        return new String[0];
     }
 
     /**
@@ -244,7 +259,8 @@ public final class InspectorParseEngine {
 
             List<TreeNode> fieldNodes = new ArrayList<>();
             for (int i = 1; i < fields.length; i++) {
-                int fieldNum = "MSH".equals(segmentName) ? i + 1 : i;
+                // In the header segments field 1 is the field separator itself
+                int fieldNum = HEADER_SEGMENTS.contains(segmentName) ? i + 1 : i;
 
                 String fieldPath = segmentName + "." + fieldNum;
                 HL7SegmentDefs.FieldDef fieldDef = HL7SegmentDefs.getFieldDef(version, segmentName, fieldNum);
@@ -263,7 +279,8 @@ public final class InspectorParseEngine {
                         fieldTableStr = fieldDef.tableId;
                     }
                 }
-                if (fieldTableNum <= 0 && hapiSegment != null) {
+                // Only for fields without a definition: a defined field without a table has none
+                if (fieldDef == null && hapiSegment != null) {
                     try {
                         Type[] fieldTypes = hapiSegment.getField(fieldNum);
                         if (fieldTypes != null && fieldTypes.length > 0) {
@@ -286,15 +303,23 @@ public final class InspectorParseEngine {
                     } catch (Exception ignored) {}
                 }
 
-                if (fieldTableNum <= 0 && hapiSegment != null) {
+                if (fieldDef == null && fieldTableNum <= 0 && hapiSegment != null) {
                     String hapiName = getHapiFieldName(hapiSegment, fieldNum);
                     if (hapiName != null) {
                         fieldTableNum = guessTableFromFieldName(hapiName);
                     }
                 }
 
+                // MSH-11 has no table of its own, but its first component has one
+                int componentTableNum = TYPES_WITHOUT_LEADING_CODE.contains(String.valueOf(fieldDataType)) ? 0 : fieldTableNum;
+                if (fieldDef != null && fieldTableNum <= 0 && fieldTableStr == null) {
+                    componentTableNum = HL7SegmentDefs.getFirstComponentTable(version, fieldDataType);
+                }
+
                 boolean isRepeatable = fieldDef != null && fieldDef.repeatable;
-                String[] repetitions = fields[i].split("~", -1);
+                // The encoding characters are delimiters themselves
+                boolean isEncodingCharacters = fieldNum == 2 && HEADER_SEGMENTS.contains(segmentName);
+                String[] repetitions = isEncodingCharacters ? new String[] {fields[i]} : fields[i].split("~", -1);
                 boolean hasRepetitions = repetitions.length > 1;
 
                 TreeNode fieldNode = new TreeNode();
@@ -323,9 +348,12 @@ public final class InspectorParseEngine {
                     applyTableData(fieldNode, fieldTableNum);
                 } else if (fieldTableStr != null) {
                     applyTableData(fieldNode, fieldTableStr);
+                } else if (componentTableNum > 0 && !hasRepetitions && !fields[i].contains("^")) {
+                    applyTableData(fieldNode, componentTableNum);
                 }
 
-                validateField(fieldNode, fieldDef, fields[i], fieldPath, fieldTableNum, fieldTableStr, fieldDataType, issues);
+                validateField(fieldNode, fieldDef, fields[i], fieldPath, fieldTableNum, fieldTableStr, fieldDataType, version, issues);
+                if ("MSH.9".equals(fieldPath)) checkMessageType(fields[i], issues);
 
                 if (hasRepetitions) {
                     List<TreeNode> repNodes = new ArrayList<>();
@@ -338,14 +366,15 @@ public final class InspectorParseEngine {
                         if (fieldDataType != null) repNode.setDataType(fieldDataType);
                         if (fieldTableNum > 0) applyTableData(repNode, fieldTableNum);
                         else if (fieldTableStr != null) applyTableData(repNode, fieldTableStr);
+                        else if (componentTableNum > 0 && !repetitions[r].contains("^")) applyTableData(repNode, componentTableNum);
 
-                        buildComponentNodes(repNode, repetitions[r], fieldPath, fieldDataType, fieldTableNum, version, vocabulary, issues,
+                        buildComponentNodes(repNode, repetitions[r], fieldPath, fieldDataType, componentTableNum, version, vocabulary, issues,
                                 fieldDef != null && "R".equals(fieldDef.optionality));
                         repNodes.add(repNode);
                     }
                     fieldNode.setChildren(repNodes);
-                } else {
-                    buildComponentNodes(fieldNode, fields[i], fieldPath, fieldDataType, fieldTableNum, version, vocabulary, issues,
+                } else if (!isEncodingCharacters) {
+                    buildComponentNodes(fieldNode, fields[i], fieldPath, fieldDataType, componentTableNum, version, vocabulary, issues,
                             fieldDef != null && "R".equals(fieldDef.optionality));
                 }
 
@@ -399,17 +428,15 @@ public final class InspectorParseEngine {
         compNode.setChildren(subNodes);
     }
 
-    private static String getComponentDataType(String parentDataType, int componentIndex) {
+    private static String getComponentDataType(String version, String parentDataType, int componentIndex) {
         if (parentDataType == null) return null;
-        String[] types = COMPONENT_TYPES.get(parentDataType);
-        if (types != null && componentIndex < types.length) {
-            return types[componentIndex];
-        }
-        return null;
+        // The units of a quantity became a CWE in v2.6
+        if ("CQ".equals(parentDataType) && componentIndex == 1 && version.compareTo("2.6") < 0) return "CE";
+        return COMPONENT_TYPES.getOrDefault(parentDataType, Map.of()).get(componentIndex + 1);
     }
 
     private static void validateField(TreeNode fieldNode, HL7SegmentDefs.FieldDef fieldDef, String rawValue,
-                               String fieldPath, int fieldTableNum, String fieldTableStr, String fieldDataType, List<ValidationIssue> issues) {
+                               String fieldPath, int fieldTableNum, String fieldTableStr, String fieldDataType, String version, List<ValidationIssue> issues) {
         String trimmedValue = rawValue != null ? rawValue.replace("~", "").replace("^", "").trim() : "";
         boolean isEmpty = trimmedValue.isEmpty();
 
@@ -418,28 +445,22 @@ public final class InspectorParseEngine {
             issues.add(new ValidationIssue("ERROR", fieldPath,
                     "Required field " + fieldPath + " (" + fieldDef.name + ") is empty"));
         }
+        if (NULL_VALUE.equals(trimmedValue)) return;
 
         String effectiveTableId = fieldTableNum > 0 ? String.format("%04d", fieldTableNum) : fieldTableStr;
-        if (!isEmpty && effectiveTableId != null) {
-            boolean isCoded = "CWE".equals(fieldDataType) || "CE".equals(fieldDataType)
-                    || "CNE".equals(fieldDataType) || "CF".equals(fieldDataType);
+        boolean isCoded = isCodedType(fieldDataType);
+        if (!isEmpty && fieldDef != null && isCompositeWithLeadingCode(version, fieldDataType)) {
+            // The first component has its own table (MSH-11: 0103) or the one of the field
+            int componentTable = HL7SegmentDefs.getFirstComponentTable(version, fieldDataType);
+            String codeTableId = componentTable > 0 ? String.format("%04d", componentTable) : effectiveTableId;
+            String firstComponent = rawValue.split("[~^]", 2)[0];
+            if (codeTableId != null) checkCodedValue(firstComponent.split("&", -1), fieldPath, codeTableId, issues);
+        } else if (!isEmpty && effectiveTableId != null) {
             boolean isSimpleCoded = "ID".equals(fieldDataType) || "IS".equals(fieldDataType);
 
             if (isCoded) {
                 String firstRep = rawValue.contains("~") ? rawValue.substring(0, rawValue.indexOf("~")) : rawValue;
-                String[] comps = firstRep.split("\\^", -1);
-                String identifier = comps.length > 0 ? comps[0].trim() : "";
-                String codingSystem = comps.length > 2 ? comps[2].trim() : "";
-
-                if (!identifier.isEmpty() && !codingSystem.isEmpty()) {
-                    boolean isHL7System = codingSystem.toUpperCase().startsWith("HL7");
-                    if (!isHL7System) {
-                        return;
-                    }
-                }
-                if (!identifier.isEmpty()) {
-                    checkAgainstTable(identifier, fieldPath, effectiveTableId, issues);
-                }
+                checkCodedValue(firstRep.split("\\^", -1), fieldPath, effectiveTableId, issues);
             } else if (isSimpleCoded || fieldDataType == null) {
                 String checkValue = rawValue;
                 if (checkValue.contains("~")) checkValue = checkValue.substring(0, checkValue.indexOf("~"));
@@ -454,9 +475,7 @@ public final class InspectorParseEngine {
         if (!isEmpty && fieldDef != null && fieldDef.maxLength > 0) {
             String lenValue = rawValue;
             if (lenValue.contains("~")) lenValue = lenValue.substring(0, lenValue.indexOf("~"));
-            boolean isComposite = "CWE".equals(fieldDataType) || "CE".equals(fieldDataType)
-                    || "CNE".equals(fieldDataType) || "CF".equals(fieldDataType)
-                    || "DR".equals(fieldDataType);
+            boolean isComposite = isCoded || "DR".equals(fieldDataType);
             if (isComposite && lenValue.contains("^")) {
                 lenValue = lenValue.substring(0, lenValue.indexOf("^"));
             }
@@ -468,14 +487,58 @@ public final class InspectorParseEngine {
         }
     }
 
+    /** CE, CWE, CNE, CF and the v2.2-v2.4 types with a fixed table (CE_0002 ...). */
+    private static boolean isCodedType(String dataType) {
+        return dataType != null && (Set.of("CE", "CWE", "CNE", "CF").contains(dataType) || dataType.startsWith("CE_"));
+    }
+
+    private static boolean isCompositeWithLeadingCode(String version, String dataType) {
+        if (dataType == null || isCodedType(dataType) || TYPES_WITHOUT_LEADING_CODE.contains(dataType)) return false;
+        List<HL7SegmentDefs.ComponentDef> components = HL7SegmentDefs.getComponentDefs(version, dataType);
+        return components != null && components.size() > 1;
+    }
+
+    /** Checks a code given as identifier, text, coding system; codes of other coding systems are not checked. */
+    private static void checkCodedValue(String[] parts, String fieldPath, String tableId, List<ValidationIssue> issues) {
+        String identifier = parts[0].trim();
+        String codingSystem = parts.length > 2 ? parts[2].trim() : "";
+        if (identifier.isEmpty() || NULL_VALUE.equals(identifier)) return;
+        if (!codingSystem.isEmpty() && !codingSystem.toUpperCase().startsWith("HL7")) return;
+        checkAgainstTable(identifier, fieldPath, tableId, issues);
+    }
+
+    /** Checks trigger event and structure of MSH-9; the message type itself is checked as first component. */
+    private static void checkMessageType(String rawValue, List<ValidationIssue> issues) {
+        String[] parts = rawValue.split("~", 2)[0].split("\\^", -1);
+        String type = parts[0].trim();
+        String event = parts.length > 1 ? parts[1].trim() : "";
+        String structure = parts.length > 2 ? parts[2].trim() : "";
+
+        boolean isLocal = type.startsWith("Z") || event.startsWith("Z");
+        boolean isKnownEvent = event.isEmpty() || HL7TableData.isValidCode("0003", event);
+        // An acknowledgment repeats the event of the message, which may be one of a query profile
+        boolean isOwnEvent = !isKnownEvent
+                && (TYPES_WITH_OWN_EVENTS.contains(type) || "ACK".equals(type) && event.matches("[JKQ]\\d\\d"));
+        if (!event.isEmpty() && !NULL_VALUE.equals(event) && !isOwnEvent) {
+            checkAgainstTable(event, "MSH.9.2", "0003", issues);
+            if (isKnownEvent && !isLocal && !HL7TableData.isEventOfMessageType(type, event)) {
+                issues.add(new ValidationIssue("WARNING", "MSH.9.2",
+                        "Event '" + event + "' does not belong to message type " + type + ", but to "
+                                + String.join(", ", HL7TableData.getMessageTypesOfEvent(event))));
+            }
+        }
+
+        // The standard itself prints ADT^A04^ADT_A04, although table 0354 only has ADT_A01 for this event
+        boolean isNamedLikeTheMessage = isKnownEvent && structure.equals(type + "_" + event);
+        if (!structure.isEmpty() && !NULL_VALUE.equals(structure) && !isLocal && !isOwnEvent && !isNamedLikeTheMessage) {
+            checkAgainstTable(structure, "MSH.9.3", "0354", issues);
+        }
+    }
+
     private static void checkAgainstTable(String value, String fieldPath, String tableId, List<ValidationIssue> issues) {
         List<InspectorParseResult.TableEntry> entries = HL7TableData.getTableValues(tableId);
         if (entries != null && !entries.isEmpty()) {
-            boolean found = false;
-            for (InspectorParseResult.TableEntry e : entries) {
-                if (value.equals(e.getCode())) { found = true; break; }
-            }
-            if (!found) {
+            if (!HL7TableData.isValidCode(tableId, value)) {
                 String tableName = HL7TableData.getTableName(tableId);
                 issues.add(new ValidationIssue("WARNING", fieldPath,
                         "Value '" + value + "' not found in Table " + tableId
@@ -554,7 +617,7 @@ public final class InspectorParseEngine {
                 }
 
                 if (components[j].contains("&")) {
-                    String compDataType = getComponentDataType(fieldDataType, j);
+                    String compDataType = getComponentDataType(version, fieldDataType, j);
                     List<HL7SegmentDefs.ComponentDef> subDefs = null;
                     if (compDataType != null) {
                         subDefs = HL7SegmentDefs.getComponentDefs(version, compDataType);
@@ -574,7 +637,7 @@ public final class InspectorParseEngine {
 
         if (compDefs != null && issues != null) {
             String fieldContent = rawValue != null ? rawValue.replace("^", "").replace("~", "").replace("&", "").trim() : "";
-            if (!fieldContent.isEmpty()) {
+            if (!fieldContent.isEmpty() && !NULL_VALUE.equals(fieldContent)) {
                 String[] parts = rawValue.split("\\^", -1);
                 for (int j = 0; j < compDefs.size(); j++) {
                     HL7SegmentDefs.ComponentDef cd = compDefs.get(j);
@@ -666,6 +729,9 @@ public final class InspectorParseEngine {
             String since = HL7TableData.getTableSince(tableId);
             if (since != null) {
                 node.setTableSince(since);
+            }
+            if (HL7TableData.isCaseInsensitive(tableId)) {
+                node.setTableCaseInsensitive(true);
             }
         }
     }
