@@ -1018,13 +1018,13 @@ function FieldDetail({ node, messageVersion }) {
                     color: getOptColor(opt), marginLeft: '6px', fontSize: '11px', fontWeight: 700,
                     background: getOptBg(opt), padding: getOptColor(opt) ? '1px 5px' : undefined, borderRadius: '3px',
                 }}>{opt}</span>}
+                {node.name && node.name !== node.path && (
+                    <span style={{ fontWeight: 400, marginLeft: '8px' }}>{node.name}</span>
+                )}
             </h3>
             <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '0.5rem 1rem', alignItems: 'baseline' }}>
                 <span style={{ fontWeight: 600, opacity: 0.5, fontSize: '12px' }}>Path</span>
                 <CopyablePath path={node.path} style={{ fontFamily: 'monospace', fontWeight: 'normal', minWidth: 0 }} />
-
-                <span style={{ fontWeight: 600, opacity: 0.5, fontSize: '12px' }}>Description</span>
-                <span>{node.name || '-'}</span>
 
                 {node.dataType && (
                     <>
