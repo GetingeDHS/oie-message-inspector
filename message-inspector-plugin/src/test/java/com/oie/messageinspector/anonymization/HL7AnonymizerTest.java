@@ -13,8 +13,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.Arrays;
 import java.util.List;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.oie.messageinspector.shared.AnonymizationProfile;
 import com.oie.messageinspector.shared.AnonymizationProfile.Action;
@@ -316,6 +320,63 @@ class HL7AnonymizerTest {
         // PID-19 is ST in v2.5; only v2.1/v2.2 fields are mapped to their later types.
         String msg = "MSH|^~\\&|A|B|C|D|20261216||ADT^A01|1|P|2.5\r" + seg("PID", 1, "1", 19, "123-45-6789");
         assertEquals("123-45-6789", field(HL7Anonymizer.anonymize(msg, p).getMessage(), "PID", 19));
+    }
+
+    private static final String STAFF_KEY = "S4711^Harper Olivia^L^X6644^Harper O.^HR^^^Olivia Harper";
+
+    /** A staff master file message (MFN^M02) with every personal field of STF and PRA filled. */
+    private static String staffMessage(String version) {
+        return String.join("\r",
+                "MSH|^~\\&|HR|HOSP|OIE|HOSP|20261216103000||MFN^M02^MFN_M02|MSG0002|P|" + version,
+                seg("MFI", 1, "STF^Staff Master^HL70175", 3, "UPD", 6, "AL"),
+                seg("MFE", 1, "MUP", 2, "CTRL1", 4, STAFF_KEY, 5, "CWE"),
+                seg("STF", 1, STAFF_KEY, 2, "S4711~U8822", 3, "Harper^Olivia^Quinn^^Dr.",
+                        4, "P^Physician^HL70182", 5, "F", 6, "19710423", 7, "A", 8, "CARD^Cardiology^L",
+                        10, "6175554321", 11, "77 Maple Avenue^^Springfield^MA^01103^USA^H",
+                        12, "20100701", 14, "S9955^Bennett Lucas^L^X3377^Bennett L.^HR",
+                        15, "olivia.harper@mail.example~oharper@home.example", 17, "M",
+                        18, "Chief of Cardiology", 19, "4^2^Heads the heart center", 22, "D7654321^MA^20301231",
+                        27, "RACE1", 28, "ETHNIC1", 31, "20260214", 32, "Y", 40, "RELIGION1",
+                        41, "^image^png^Base64^iVBORw0KGgo"),
+                seg("PRA", 1, STAFF_KEY, 2, "G1^Heart Group^L", 3, "AT", 5, "CARD^Board^C^20050101",
+                        6, "LIC90817^SL^MA^20301231~DEA66554^DEA", 7, "ADMIT^A^20301231"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"2.1", "2.2", "2.3", "2.3.1", "2.4", "2.5", "2.5.1", "2.6", "2.7", "2.7.1", "2.8", "2.8.1", "2.8.2", "2.9"})
+    void staffMasterFileHoldsNoPersonalData(String version) {
+        String out = run(staffMessage(version)).getMessage();
+        List<String> leaked = Stream.of("S4711", "U8822", "Harper", "Olivia", "Quinn", "19710423", "6175554321", "Maple",
+                "Springfield", "01103", "S9955", "Bennett", "X3377", "X6644", "harper", "mail.example", "home.example",
+                "Chief of Cardiology", "heart center", "D7654321", "RACE1", "ETHNIC1", "20260214", "RELIGION1",
+                "iVBORw0KGgo", "LIC90817", "DEA66554").filter(out::contains).collect(Collectors.toList());
+        assertEquals(List.of(), leaked);
+    }
+
+    @Test
+    void staffMasterFileKeepsKeysConsistentAndCodesReadable() {
+        String msg = staffMessage("2.5");
+        String out = run(msg).getMessage();
+
+        String key = field(out, "STF", 1);
+        assertTrue(key.matches("[A-Z]\\d{4}\\^\\^L\\^[A-Z]\\d{4}\\^\\^HR\\^\\^\\^"), "identifiers and coding systems stay, texts go: " + key);
+        assertEquals(key, field(out, "MFE", 4), "MFE-4 repeats the staff key");
+        assertEquals(key, field(out, "PRA", 1), "PRA-1 repeats the staff key");
+        assertEquals(key.split("\\^")[0], field(out, "STF", 2).split("~")[0]);
+
+        assertEquals("19710101", field(out, "STF", 6));
+        assertTrue(field(out, "STF", 14).matches("[A-Z]\\d{4}\\^\\^L\\^[A-Z]\\d{4}\\^\\^HR"), field(out, "STF", 14));
+        assertEquals("", field(out, "STF", 15));
+        assertEquals("4^2^", field(out, "STF", 19));
+        assertEquals("20260101", field(out, "STF", 31));
+        assertTrue(field(out, "PRA", 6).matches("[A-Z]{3}\\d{5}\\^SL\\^MA\\^20301231~[A-Z]{3}\\d{5}\\^DEA"), field(out, "PRA", 6));
+
+        for (int f : new int[] { 4, 5, 7, 8, 12, 17, 32 }) {
+            assertEquals(field(msg, "STF", f), field(out, "STF", f), "STF-" + f + " is kept");
+        }
+        for (int f : new int[] { 2, 3, 5, 7 }) {
+            assertEquals(field(msg, "PRA", f), field(out, "PRA", f), "PRA-" + f + " is kept");
+        }
     }
 
     @Test

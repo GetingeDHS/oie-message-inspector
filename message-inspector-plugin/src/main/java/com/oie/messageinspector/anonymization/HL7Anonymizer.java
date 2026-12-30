@@ -66,10 +66,14 @@ public final class HL7Anonymizer {
             Map.entry("CM_PAT_ID_0192", "CX"),
             Map.entry("COMP_ID_DIGIT", "CX"),
             Map.entry("CM_LICENSE_NO", "DLN"),
+            Map.entry("CM_PLN", "PLN"),
             Map.entry("CM_NDL", "NDL"));
 
     /** Types too generic to say what a field holds; the field's type in the newest version is used instead. */
     private static final Set<String> GENERIC_TYPES = Set.of("ST", "ID", "IS", "NM", "CM");
+
+    /** Coded elements: identifier, text and coding system, followed by their alternates. */
+    private static final Set<String> CODED_TYPES = Set.of("CE", "CWE", "CNE", "CF");
 
     private HL7Anonymizer() {}
 
@@ -383,6 +387,12 @@ public final class HL7Anonymizer {
                     if (t.equals("XON")) {
                         return mapComponents(rep, 3, this::pseudonym, 10, this::pseudonym);
                     }
+                    if (isCodedType(t)) {
+                        // 1, 4 and 10 are identifiers; 2, 5, 9 and 11 are their texts, e.g. the person's name
+                        rep = mapComponents(rep, 1, this::pseudonym, 4, this::pseudonym, 10, this::pseudonym);
+                        rep = mapComponents(rep, 2, v -> "", 5, v -> "");
+                        return mapComponents(rep, 9, v -> "", 11, v -> "");
+                    }
                     return mapComponents(rep, 1, this::pseudonym);
                 case NAME:
                     return applyName(rep, t);
@@ -402,6 +412,12 @@ public final class HL7Anonymizer {
                 default:
                     return rep;
             }
+        }
+
+        /** CE, CWE, CNE and CF, including the table-specific names of older versions (CE_0184). */
+        private boolean isCodedType(String type) {
+            int suffix = type.indexOf('_');
+            return CODED_TYPES.contains(suffix < 0 ? type : type.substring(0, suffix));
         }
 
         /** A rule that targets a component or subcomponent: the data type of the part is unknown. */
