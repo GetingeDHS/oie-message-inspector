@@ -7,7 +7,7 @@ An [Open Integration Engine (OIE)](https://github.com/OpenIntegrationEngine/engi
 - **Tree View** — Parsed HL7v2 messages displayed as a collapsible segment/field/component tree
 - **Search & Filter** — Incremental tree search with auto-expand to matching nodes
 - **Field Descriptions** — Names and descriptions from the HL7 standard for all fields and components
-- **Detailed Field Descriptions** — Full HL7 standard text loaded on demand (v2.5+)
+- **Detailed Field Descriptions** — Full HL7 standard text loaded on demand (v2.5+; older versions show the text of the nearest version that describes the same field, marked with its version)
 - **Optionality** — Full HL7 optionality codes (R, RE, O, C, CE, B, W, X) with color-coded display
 - **Repetitions** — Proper handling of repeating fields (~), shown as numbered child nodes
 - **Validation** — Required-field and structural validation with color-coded results

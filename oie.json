@@ -4,7 +4,7 @@
     "description": "Structured tree view with field-level descriptions, HL7 code table lookups and validation for HL7v2 messages, plus one-click anonymization with configurable profiles stored on the server. Paste a message or open it directly from the Message Browser. Access is controlled by its own RBAC permissions.",
     "type": "plugin",
     "ui": ["web"],
-    "version": "1.1.2",
+    "version": "1.1.3",
     "minEngineVersion": "4.6.0",
     "maxEngineVersion": "4.7.0",
     "filename": "oie-message-inspector-{version}.zip",

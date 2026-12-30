@@ -21,38 +21,70 @@ public final class HL7FieldDescriptions {
 
     private static final Logger logger = LogManager.getLogger(HL7FieldDescriptions.class);
 
-    private static volatile Map<String, Map<String, Map<String, String>>> versionData;
-    private static volatile Map<String, Map<String, String>> starData;
+    private static volatile Map<String, Map<String, Map<String, String>>> versionData = Collections.emptyMap();
+    /** Texts that are the same in all versions that describe the field. */
+    private static volatile Map<String, Map<String, String>> starData = Collections.emptyMap();
+    /** Version, segment, field: the version whose text to use for a field without its own. */
+    private static volatile Map<String, Map<String, Map<String, String>>> fallbackData = Collections.emptyMap();
     private static volatile boolean loaded = false;
 
     private HL7FieldDescriptions() {}
 
-    public static String getDescription(String version, String segCode, int fieldNum) {
+    /** Description text of a field and, if it was borrowed, the version it comes from. */
+    public static final class Description {
+        public final String text;
+        /** Null if the text belongs to the requested version. */
+        public final String sourceVersion;
+
+        private Description(String text, String sourceVersion) {
+            this.text = text;
+            this.sourceVersion = sourceVersion;
+        }
+    }
+
+    /**
+     * Finds the description of a field. The reference data has no texts before v2.5 and a few gaps
+     * later on; those fields get the text of the nearest version that describes the same field.
+     */
+    public static Description find(String version, String segCode, int fieldNum) {
+        if (version == null || segCode == null) return null;
         ensureLoaded();
         String fieldKey = String.valueOf(fieldNum);
+        String common = textOf(starData, segCode, fieldKey);
 
-        if (starData != null) {
-            Map<String, String> starSeg = starData.get(segCode);
-            if (starSeg != null) {
-                String desc = starSeg.get(fieldKey);
-                if (desc != null) return desc;
+        String ownVersion = resolveVersion(versionData, version);
+        if (ownVersion != null) {
+            String text = common != null ? common : textOf(versionData.get(ownVersion), segCode, fieldKey);
+            if (text != null) return new Description(text, null);
+        }
+
+        String fallbackVersion = resolveVersion(fallbackData, version);
+        if (fallbackVersion != null) {
+            String source = textOf(fallbackData.get(fallbackVersion), segCode, fieldKey);
+            if (source != null) {
+                String text = common != null ? common : textOf(versionData.get(source), segCode, fieldKey);
+                if (text != null) return new Description(text, source);
             }
         }
 
-        if (versionData != null) {
-            Map<String, Map<String, String>> verMap = versionData.get(version);
-            if (verMap == null && version.contains(".")) {
-                verMap = versionData.get(version.substring(0, version.lastIndexOf('.')));
-            }
-            if (verMap != null) {
-                Map<String, String> segMap = verMap.get(segCode);
-                if (segMap != null) {
-                    return segMap.get(fieldKey);
-                }
-            }
+        // Without a fallback entry, a field that the version defines is a different one than the described field.
+        if (common != null && HL7SegmentDefs.getFieldDef(version, segCode, fieldNum) == null) {
+            return new Description(common, null);
         }
-
         return null;
+    }
+
+    private static String textOf(Map<String, Map<String, String>> segments, String segCode, String fieldKey) {
+        Map<String, String> fields = segments != null ? segments.get(segCode) : null;
+        return fields != null ? fields.get(fieldKey) : null;
+    }
+
+    /** The version itself or its base version (v2.5 for v2.5.2), whichever the data has. */
+    private static String resolveVersion(Map<String, ?> data, String version) {
+        if (data.containsKey(version)) return version;
+        int dot = version.lastIndexOf('.');
+        String base = dot > 0 ? version.substring(0, dot) : version;
+        return data.containsKey(base) ? base : null;
     }
 
     private static synchronized void ensureLoaded() {
@@ -60,7 +92,8 @@ public final class HL7FieldDescriptions {
         loaded = true;
 
         Map<String, Map<String, Map<String, String>>> versions = new HashMap<>();
-        Map<String, Map<String, String>> star = null;
+        Map<String, Map<String, Map<String, String>>> fallback = new HashMap<>();
+        Map<String, Map<String, String>> star = Collections.emptyMap();
 
         try {
             JsonNode root = readJson();
@@ -70,6 +103,13 @@ public final class HL7FieldDescriptions {
             while (fields.hasNext()) {
                 Map.Entry<String, JsonNode> entry = fields.next();
                 String key = entry.getKey();
+                if ("_fallback".equals(key)) {
+                    Iterator<Map.Entry<String, JsonNode>> versionIter = entry.getValue().fields();
+                    while (versionIter.hasNext()) {
+                        Map.Entry<String, JsonNode> versionEntry = versionIter.next();
+                        fallback.put(versionEntry.getKey(), parseSegments(versionEntry.getValue()));
+                    }
+                }
                 if (key.startsWith("_")) continue;
 
                 Map<String, Map<String, String>> segMap = parseSegments(entry.getValue());
@@ -80,13 +120,14 @@ public final class HL7FieldDescriptions {
                 }
             }
             logger.info("Loaded HL7 field descriptions for {} versions ({} in '*')",
-                    versions.size(), star != null ? star.size() : 0);
+                    versions.size(), star.size());
         } catch (Exception e) {
             logger.error("Failed to load HL7 field descriptions: {}", e.getMessage(), e);
         }
 
         versionData = Collections.unmodifiableMap(versions);
         starData = star;
+        fallbackData = Collections.unmodifiableMap(fallback);
     }
 
     private static Map<String, Map<String, String>> parseSegments(JsonNode node) {

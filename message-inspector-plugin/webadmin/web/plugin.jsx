@@ -948,6 +948,21 @@ function TableValues({ node, messageVersion }) {
 // Field Detail
 // ---------------------------------------------------------------------------
 
+/** Lines are paragraphs of the standard; lines starting with "• " are list items. */
+function DescriptionText({ text }) {
+    return text.split('\n').map(function (line, i) {
+        var isItem = line.indexOf('• ') === 0;
+        var style = { marginTop: i === 0 ? 0 : (isItem ? '0.2em' : '0.6em'), overflowWrap: 'anywhere' };
+        if (!isItem) return <div key={i} style={style}>{line}</div>;
+        return (
+            <div key={i} style={Object.assign(style, { display: 'flex', gap: '0.5em', paddingLeft: '0.75em' })}>
+                <span>•</span>
+                <span style={{ minWidth: 0 }}>{line.substring(2)}</span>
+            </div>
+        );
+    });
+}
+
 function FieldDetail({ node, messageVersion }) {
     var _d = useState(null), fieldDesc = _d[0], setFieldDesc = _d[1];
     var _dl = useState(false), descLoading = _dl[0], setDescLoading = _dl[1];
@@ -968,20 +983,12 @@ function FieldDetail({ node, messageVersion }) {
         var url = API_FIELD_DESC + '?version=' + encodeURIComponent(messageVersion) +
             '&segment=' + encodeURIComponent(seg) + '&field=' + fieldNum;
 
-        fetch(url, { headers: { 'X-Requested-With': 'XMLHttpRequest' } }).then(function (r) { return r.text(); }).then(function (text) {
+        fetch(url, { headers: { 'X-Requested-With': 'XMLHttpRequest' } }).then(function (r) {
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+            return r.json();
+        }).then(function (desc) {
             if (currentReq !== reqIdRef.current) return;
-            try {
-                var parsed = JSON.parse(text);
-                if (typeof parsed === 'object' && parsed !== null) {
-                    var keys = Object.keys(parsed);
-                    if (keys.length === 1 && keys[0].indexOf('.') > -1) {
-                        parsed = parsed[keys[0]];
-                    }
-                }
-                setFieldDesc(typeof parsed === 'string' && parsed.length > 0 ? parsed : null);
-            } catch (e) {
-                setFieldDesc(text && text.length > 2 ? text : null);
-            }
+            setFieldDesc(desc && desc.text ? desc : null);
             setDescLoading(false);
         }).catch(function () {
             if (currentReq !== reqIdRef.current) return;
@@ -1053,14 +1060,23 @@ function FieldDetail({ node, messageVersion }) {
 
             {(fieldDesc || descLoading) && (
                 <div style={{ marginTop: '1rem' }}>
-                    <span style={{ fontWeight: 600, opacity: 0.5, fontSize: '12px', display: 'block', marginBottom: '0.25rem' }}>HL7 Standard Description</span>
+                    <span style={{ fontWeight: 600, opacity: 0.5, fontSize: '12px', display: 'block', marginBottom: '0.25rem' }}>
+                        HL7 Standard Description
+                        {fieldDesc && fieldDesc.sourceVersion && (
+                            <span title={'The HL7 reference data has no description of this field for v' + messageVersion + '. This text is from v' + fieldDesc.sourceVersion + '.'}>
+                                {' (from v' + fieldDesc.sourceVersion + ')'}
+                            </span>
+                        )}
+                    </span>
                     {descLoading && !fieldDesc
                         ? <span style={{ opacity: 0.35, fontSize: '12px' }}>Loading...</span>
                         : <div style={{
                             fontSize: '12px', lineHeight: '1.5', padding: '0.5rem',
                             background: 'var(--mi-repeatable-bg)', borderLeft: '3px solid var(--mi-repeatable-border)',
                             borderRadius: '0 4px 4px 0',
-                        }}>{fieldDesc}</div>
+                        }}>
+                            <DescriptionText text={fieldDesc.text} />
+                        </div>
                     }
                 </div>
             )}

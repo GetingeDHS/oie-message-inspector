@@ -10,7 +10,7 @@ mvn clean package
 
 The ZIP lands in `message-inspector-plugin/target/` — extract into OIE `extensions/` directory and restart server.
 
-Unit tests (JUnit 5) cover the anonymizer: `src/test/java/.../anonymization/HL7AnonymizerTest.java`. Everything else is tested manually by installing the extension and parsing HL7 messages in the Web Client.
+Unit tests (JUnit 5) cover the anonymizer (`src/test/java/.../anonymization/HL7AnonymizerTest.java`) and the field descriptions (`.../shared/HL7FieldDescriptionsTest.java`). Everything else is tested manually by installing the extension and parsing HL7 messages in the Web Client.
 
 ## Project Structure
 
@@ -109,7 +109,7 @@ Three JSON files provide HL7 standard metadata:
 | `hl7-segment-definitions.json` | ~2.7 MB | HL7 v2.x Access DB | CC BY 4.0 | Eager (server start) |
 | `hl7-field-descriptions.json` | ~5.9 MB | HL7 v2.x Access DB | CC BY 4.0 | Lazy (first request) |
 
-Segment defs cover v2.1–v2.9. Field descriptions only available v2.5–v2.9 (older versions lack chapter paragraphs in the DB).
+Segment defs cover v2.1–v2.9. Field descriptions only available v2.5–v2.9 (older versions lack chapter paragraphs in the DB). `_fallback` in `hl7-field-descriptions.json` maps fields without their own text to the nearest version that describes the same field (same name or HL7 item number); the UI shows "(from vX)". The DB's section numbers are wrong for v2.7/v2.7.1 and some segments of other versions, so match texts by field heading ("PV1-2"), never by section number.
 
 ## RBAC
 
@@ -129,7 +129,7 @@ Segment defs cover v2.1–v2.9. Field descriptions only available v2.5–v2.9 (o
 4. Returns `InspectorParseResult` JSON with tree of segments → fields → components/repetitions
 5. Frontend renders tree (with search/filter), detail panel, table values, validation issues
 6. Clicking a tree node highlights the corresponding text range in the raw message textarea
-7. On field click, frontend fetches detailed description via `GET /api/extensions/message-inspector/field-description`
+7. On field click, frontend fetches detailed description via `GET /api/extensions/message-inspector/field-description` (JSON `{text, sourceVersion}` as `text/plain`; `sourceVersion` is set if the text is borrowed from another version)
 8. Message Browser integration: `platform.registerMessageAction()` adds "Inspect Message" action to any message
 9. Anonymize: `POST /anonymize` with `{message, profileId}` (or an inline `profile` for unsaved editor changes) returns the changed message, which replaces the textarea content and is parsed again; the original is kept in the frontend for "Restore original"
 

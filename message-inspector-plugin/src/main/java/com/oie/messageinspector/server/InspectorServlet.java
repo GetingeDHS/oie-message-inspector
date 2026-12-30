@@ -38,8 +38,11 @@ public class InspectorServlet extends MirthServlet implements InspectorServletIn
 
     @Override
     public String getFieldDescription(String version, String segment, int field) throws ClientException {
-        String desc = HL7FieldDescriptions.getDescription(version, segment, field);
-        return desc != null ? desc : "";
+        HL7FieldDescriptions.Description desc = HL7FieldDescriptions.find(version, segment, field);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("text", desc != null ? desc.text : null);
+        out.put("sourceVersion", desc != null ? desc.sourceVersion : null);
+        return AnonymizationProfiles.toJson(out);
     }
 
     @Override
